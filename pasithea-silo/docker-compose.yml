@@ -26,6 +26,18 @@ services:
       # what Umbrel users see.
       PORT: "8080"
       JF_PORT: "8096"
+      # Silo's own account. The image's init maps the `silo` account onto
+      # PUID/PGID (default 911:911), and that account is what reads the media.
+      # It has to be 1000 because Umbrel runs apps and mounts as the umbrel
+      # account (uid 1000), and a FUSE mount -- a Proton Drive or rclone mount
+      # under Downloads, for example -- can only be read by the uid that mounted
+      # it. At 911 Silo sees every such folder as "Permission denied", which its
+      # own init reports as "uid 911 cannot read /downloads".
+      PUID: "1000"
+      PGID: "1000"
+      # Makes the image check that account can read the media root at startup
+      # and warn in the log, instead of a library quietly scanning nothing.
+      MEDIA_CONTAINER_ROOT: /downloads
       # Master key for at-rest credential encryption. Required, and must survive
       # restarts or secrets stored in Silo's database become unrecoverable.
       SECRET_KEY: ${APP_PASITHEA_SILO_SECRET_KEY}
