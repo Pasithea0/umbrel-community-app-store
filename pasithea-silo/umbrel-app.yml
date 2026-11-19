@@ -18,7 +18,7 @@ folderAccess:
         readOnly: true
 category: media
 name: Silo
-version: "c11b0a9-patch.1"
+version: "bd40bd9"
 tagline: Self-hosted media streaming server
 description: >-
   Silo is a self-hosted media streaming server. Point it at your movies and
@@ -58,7 +58,7 @@ path: ""
 icon: https://siloserver.org/web-app-icon-512.png
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Silo now runs as uid/gid 1000 instead of 911, so its account can read folders only Umbrel's own account can see -- including FUSE mounts such as a Proton Drive mounted under Downloads. Upgrading an existing install: the folders Silo writes (artwork, compat, plugins, transcode, download-artifacts) can still belong to the old 911 account, so give them to 1000 once or Silo logs write errors: sudo chown -R 1000:1000 <app-data>/data/{artwork,compat,plugins,transcode,download-artifacts}. Upstream is unchanged at c11b0a9."
+releaseNotes: "Silo updated to upstream commit bd40bd9. Full changes: https://github.com/Silo-Server/silo-server/compare/c11b0a968f0d5980b7005579fb95acc2d11d8321...bd40bd9ebfa46694818c8cabee581a479c51a8a1"
 permissions:
   - STORAGE_DOWNLOADS
 submitter: Pasithea0
