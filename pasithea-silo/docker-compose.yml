@@ -41,8 +41,8 @@ services:
       # Master key for at-rest credential encryption. Required, and must survive
       # restarts or secrets stored in Silo's database become unrecoverable.
       SECRET_KEY: ${APP_PASITHEA_SILO_SECRET_KEY}
-      DATABASE_URL: "postgres://silo:${APP_PASITHEA_SILO_POSTGRES_PASSWORD}@postgres:5432/silo?sslmode=disable"
-      REDIS_URL: "redis://redis:6379"
+      DATABASE_URL: "postgres://silo:${APP_PASITHEA_SILO_POSTGRES_PASSWORD}@silo-postgres:5432/silo?sslmode=disable"
+      REDIS_URL: "redis://silo-redis:6379"
       SILO_PLUGIN_CACHE_DIR: /var/lib/silo/plugins
       POSTGRES_TUNE: auto
     volumes:
@@ -72,12 +72,18 @@ services:
       - "18096:8096"
       - "13379:13378"
     depends_on:
-      postgres:
+      silo-postgres:
         condition: service_healthy
-      redis:
+      silo-redis:
         condition: service_healthy
 
-  postgres:
+  # Service names carry the app's prefix because umbrelOS attaches every app to
+  # the shared umbrel_main_network: a service named plain `postgres` (Silo's and
+  # Domain Locker's are) publishes a `postgres` DNS alias the whole host can
+  # resolve, so lookups land on whichever one Docker answers with. `silo-postgres`
+  # and `silo-redis` are unambiguous. Rename these only together with the URLs
+  # they appear in.
+  silo-postgres:
     image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     restart: on-failure
     shm_size: 8gb
@@ -94,7 +100,7 @@ services:
       timeout: 3s
       retries: 5
 
-  redis:
+  silo-redis:
     image: redis:8.2-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
     restart: on-failure
     volumes:

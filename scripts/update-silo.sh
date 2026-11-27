@@ -159,8 +159,8 @@ redis_ref_digest="$(image_digest "$REDIS_IMAGE")" || die "could not resolve ${RE
 current_silo="$(current_image server)"
 current_silo_tag="$(image_tag "$current_silo")"
 current_silo_digest="$(image_digest_part "$current_silo")"
-current_pg_digest="$(image_digest_part "$(current_image postgres)")"
-current_redis_digest="$(image_digest_part "$(current_image redis)")"
+current_pg_digest="$(image_digest_part "$(current_image silo-postgres)")"
+current_redis_digest="$(image_digest_part "$(current_image silo-redis)")"
 
 silo_changed=false
 [[ "$current_silo_tag" == "$sha" && "$current_silo_digest" == "$digest" ]] || silo_changed=true
@@ -175,8 +175,8 @@ if [[ "$silo_changed" == false && ${#deps_changed[@]} -eq 0 ]]; then
 fi
 
 set_service_image server "${silo_ref}@${digest}"
-set_service_image postgres "pgvector/pgvector:pg18@${pg_ref_digest}"
-set_service_image redis "redis:8.2-alpine@${redis_ref_digest}"
+set_service_image silo-postgres "pgvector/pgvector:pg18@${pg_ref_digest}"
+set_service_image silo-redis "redis:8.2-alpine@${redis_ref_digest}"
 
 if [[ "$silo_changed" == true ]]; then
   set_version "$short_sha"

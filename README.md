@@ -24,7 +24,7 @@ Self-hosted media streaming server. Silo runs with its own bundled PostgreSQL
 - Upstream: <https://siloserver.org> · <https://github.com/Silo-Server/silo-server>
 - Install guide: <https://siloserver.org/docs/install>
 
-Two things differ from the upstream Docker Compose instructions, both because
+Three things differ from the upstream Docker Compose instructions, all because
 this is a managed Umbrel package rather than a hand-run stack:
 
 - **Media paths.** Umbrel mounts your media at `/media` and `/downloads` inside
@@ -36,10 +36,28 @@ this is a managed Umbrel package rather than a hand-run stack:
   and 13378, because the official Jellyfin and Audiobookshelf Umbrel apps
   already own those ports. Point Jellyfin/Emby clients at 18096 and
   Audiobookshelf clients at 13379.
+- **Database hostnames.** Upstream calls its database and cache `postgres` and
+  `redis`; here they are `silo-postgres` and `silo-redis`. See
+  [Service names](#service-names-are-app-specific) for why.
 
 Secrets (`SECRET_KEY`, the PostgreSQL password) are derived from Umbrel's device
 seed by `pasithea-silo/exports.sh`, so they are stable across restarts and
 updates and never stored in this repository.
+
+### Service names are app-specific
+
+umbrelOS attaches every installed app to one shared `umbrel_main_network`, and
+Docker's DNS answers a service name with every container that carries it. Two
+apps that both name a service `postgres` therefore publish one `postgres` name
+between them, and a lookup lands on whichever one Docker picks — with the other
+app's password, which fails as `password authentication failed` (or as
+`Role "x" does not exist` in the server's log). This is not Vio-specific: with
+Silo, Vio and Domain Locker installed, a bare `postgres` resolved to three
+different containers.
+
+So both packages name their services after the app — `silo-postgres`,
+`silo-redis`, `vio-postgres`, `vio-redis` — and point their connection strings
+at those names. Rename a service only together with the URLs that mention it.
 
 ### TorBox Client
 
@@ -119,7 +137,9 @@ and migrations may change between builds — so back up
 `~/umbrel/app-data/pasithea-vio/data/postgres` before an update you care about.
 
 Its compatibility ports are shifted one past Silo's (18096 and 13379) because
-the official Jellyfin and Audiobookshelf apps already own 8096 and 13378.
+the official Jellyfin and Audiobookshelf apps already own 8096 and 13378, and its
+database and cache are named `vio-postgres` and `vio-redis` for the reason in
+[Service names](#service-names-are-app-specific).
 
 `SECRET_KEY` and the PostgreSQL password are derived from Umbrel's device seed
 by `pasithea-vio/exports.sh`, so neither is in this repository. As with Silo,
