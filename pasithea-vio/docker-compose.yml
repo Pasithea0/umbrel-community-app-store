@@ -35,7 +35,11 @@ services:
       SECRET_KEY: ${APP_PASITHEA_VIO_SECRET_KEY}
       DATABASE_URL: "postgres://vio:${APP_PASITHEA_VIO_POSTGRES_PASSWORD}@vio-postgres:5432/vio?sslmode=disable"
       REDIS_URL: "redis://vio-redis:6379"
+      # The binary still reads the Silo-prefixed variable; Vio renamed the app but
+      # not every setting, and setting only VIO_ leaves plugins cached in /tmp,
+      # where a container recreation throws them away and they are re-downloaded.
       VIO_PLUGIN_CACHE_DIR: /var/lib/vio/plugins
+      SILO_PLUGIN_CACHE_DIR: /var/lib/vio/plugins
       POSTGRES_TUNE: auto
     volumes:
       - ${APP_DATA_DIR}/data/plugins:/var/lib/vio/plugins
