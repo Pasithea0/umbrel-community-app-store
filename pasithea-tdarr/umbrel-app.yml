@@ -1,0 +1,89 @@
+manifestVersion: 1.1
+id: pasithea-tdarr
+storage:
+  dataRoot: data
+folderAccess:
+  - id: umbrel-downloads
+    name: Downloads
+    note: Your media folder, available inside Tdarr at /downloads. Tdarr needs write access here because replacing a file means writing the re-encoded copy next to it.
+    mounts:
+      - service: server
+        targetPath: /downloads
+  - id: media-library
+    name: Media Library
+    note: Optional second folder of media, available inside Tdarr at /media. Also writable, for the same reason.
+    mounts:
+      - service: server
+        targetPath: /media
+category: media
+name: Tdarr
+version: "3.10.00"
+tagline: Re-encode oversized video files to HEVC in the background
+description: >-
+  Tdarr watches a folder of video, decides per file whether it is worth
+  re-encoding, and replaces the ones that are with a smaller HEVC/H.265 copy. It
+  is the piece that actually shrinks a library: Radarr and Sonarr can only
+  replace a file by downloading a different release, and there is no release to
+  download for a 30 GB remux of something nobody re-encoded.
+
+
+  Everything is conditional. A file is only transcoded when it matches a flow you
+  wrote - larger than N GB, not already HEVC, bitrate above X, resolution is
+  1080p - so a library of sane 2 GB encodes is left alone rather than churned.
+  Flows can re-encode everything they match, or only health-check and report, and
+  you can run a flow in test mode first to see what it would do without writing.
+
+
+  This package runs the server and its worker node in one container. The node is
+  given the GPU permission, so on hardware with a usable iGPU its ffmpeg build can
+  use VAAPI hardware encoding instead of pinning every CPU core: an AMD or Intel
+  iGPU does 1080p HEVC fast enough that a feature film takes minutes rather than
+  hours. Without acceleration it falls back to software x265, which still works,
+  just slowly - which is why the flows here default to conservative settings.
+
+
+  🛠️ SETUP INSTRUCTIONS
+
+
+  1. Open the app. Your media appears at /downloads inside it - the same folder
+  Radarr and Sonarr write to - plus /media if you picked a second folder in the
+  app settings. Add one of those as a library and let it scan.
+
+
+  2. Build one flow and run it on ONE file before pointing it at the library.
+  Tdarr replaces files in place; there is no undo once the original is gone.
+  Start with a "re-encode if larger than 12 GB and not HEVC" style flow, watch the
+  result, then widen it.
+
+
+  3. Check the node's settings for hardware encoding. If VAAPI appears in the list
+  of hardware encoders, use hevc_vaapi with a quality setting around 22-24; if it
+  does not, leave the flow on software x265 at preset medium or slower.
+
+
+  4. Point Tdarr back at the *arr apps once it is working. The "Notify Radarr" and
+  "Notify Sonarr" plugins take their internal addresses -
+  http://radarr_server_1:7878 and http://sonarr_server_1:8989 - with the API key
+  from each app's Settings → General, so a replaced file is rescanned instead of
+  being seen as missing.
+
+
+  Heads-up on where it writes: the re-encode is staged in this app's own data
+  folder, then copied over the original. That keeps scratch files off the media
+  disk, at the cost of one extra copy of the finished file.
+developer: Tdarr
+website: https://tdarr.io
+dependencies: []
+repo: https://github.com/HaveAGitGat/Tdarr
+support: https://github.com/HaveAGitGat/Tdarr/issues
+port: 8265
+gallery: []
+path: ""
+icon: https://raw.githubusercontent.com/HaveAGitGat/Tdarr/master/assets/tdarr-logo.png
+releaseNotes: ""
+torOnly: false
+permissions:
+  - STORAGE_DOWNLOADS
+  - GPU
+submitter: Pasithea0
+submission: https://github.com/Pasithea0/umbrel-community-app-store

@@ -64,6 +64,39 @@ No `STORAGE_DOWNLOADS` mount: Maintainerr deletes through the *arr APIs rather
 than the filesystem. Pair it with Silo's Jellyfin-compatible listener on **18096**
 for watch state, and with `sonarr_server_1:8989` / `radarr_server_1:7878`.
 
+### Tdarr
+
+Re-encodes oversized video files to HEVC/H.265 in the background. A flow decides
+per file whether it is worth transcoding — larger than N GB, not already HEVC,
+bitrate above X — so a library of sane 2 GB encodes is left alone instead of
+being churned for nothing. This is the piece that shrinks files Radarr cannot:
+there is no alternative release to grab for a 30 GB remux of something nobody
+re-encoded.
+
+- Upstream: <https://tdarr.io> · <https://github.com/HaveAGitGat/Tdarr>
+- Web UI on port **8265**
+
+Three things differ from upstream's compose instructions:
+
+- **Media is writable.** Upstream's example compose mounts media read-write and
+  replaces files in place; this package mounts Umbrel's Downloads folder at
+  `/downloads` read-write for the same reason, because a re-encode that cannot
+  overwrite its source is not a re-encode. It is the same folder Radarr and Sonarr
+  write to, so a replaced file keeps its path and stays known to them instead of
+  looking like a deletion.
+  `/media` is available too, if you pick a second folder in the app settings.
+- **Scratch space is in the app's own data folder**, not on the media disk. A
+  half-written encode never appears in a library scan, and the media disk only
+  ever holds finished files. The finished file is copied over the original
+  afterwards, so there is one extra copy of it in flight.
+- **Images come from Docker Hub**, not GHCR: `ghcr.io/haveagitgat/tdarr` stopped
+  at 2.50 and upstream publishes the 3.x line only to Docker Hub.
+
+The `GPU` permission is what lets the bundled worker node offer VAAPI hardware
+encoding. Where the iGPU is usable, 1080p HEVC finishes in minutes; without it,
+software x265 still works but pins every core for hours, so start with one file
+and conservative settings before pointing a flow at the library.
+
 ### Murmur (Pasithea)
 
 Murmur is a phone-first home for Hermes agents: agents with personalities, one
@@ -132,6 +165,16 @@ image exists for both architectures, and repins tag and digest together. Manifes
 release is ever rebuilt, the version takes a `-patch.N` suffix so the update is
 still visible.
 
+### Tdarr
+
+`pasithea-tdarr` is kept current by
+[`.github/workflows/update-tdarr.yml`](.github/workflows/update-tdarr.yml), also
+daily. Tdarr does publish releases, and its release tag and container tag are the
+same string (`3.10.00` on both sides), so the repin is a straight lookup - except
+that the image has to be resolved from Docker Hub rather than GHCR. Both
+architectures are checked before anything is written, and manifest `version`
+follows the release so umbrelOS offers the update in the usual way.
+
 ### Murmur (Pasithea)
 
 `pasithea-murmur` is kept current by
@@ -156,7 +199,8 @@ repository's **Update Murmur** workflow from the Actions tab.
 ```
 
 Every app has its own repin script — `scripts/update-torbox.sh`,
-`scripts/update-maintainerr.sh` and `scripts/update-murmur.sh` work the same way,
+`scripts/update-maintainerr.sh`, `scripts/update-tdarr.sh` and
+`scripts/update-murmur.sh` work the same way,
 each on its own package. Each
 needs `curl`, `jq`, and either [`crane`](https://github.com/google/go-containerregistry)
 or `docker buildx`. It prints what it found and either repins the package or
@@ -211,6 +255,10 @@ pasithea-maintainerr/         the Maintainerr app package
   umbrel-app.yml
   docker-compose.yml
   data/                       committed bind-mount sources
+pasithea-tdarr/               the Tdarr app package
+  umbrel-app.yml
+  docker-compose.yml
+  data/                       committed bind-mount sources
 pasithea-murmur/              the Murmur (Pasithea) app package
   umbrel-app.yml
   docker-compose.yml
@@ -219,6 +267,7 @@ pasithea-murmur/              the Murmur (Pasithea) app package
 scripts/update-silo.sh        the repin logic the workflow calls
 scripts/update-torbox.sh      the repin logic the workflow calls
 scripts/update-maintainerr.sh  the repin logic the workflow calls
+scripts/update-tdarr.sh       the repin logic the workflow calls
 scripts/update-murmur.sh      the repin logic the workflow calls
 .tools/lint-apps.mjs          vendored Umbrel linter
 ```

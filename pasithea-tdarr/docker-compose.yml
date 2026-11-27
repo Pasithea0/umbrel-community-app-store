@@ -1,0 +1,67 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: pasithea-tdarr_server_1
+      APP_PORT: 8265
+      # No PROXY_AUTH_WHITELIST on purpose. Tdarr ships without a login of its
+      # own (auth=false below), so every request from the LAN has to keep hitting
+      # umbrelOS auth. Nothing external needs to reach it: Radarr and Sonarr are
+      # called *by* Tdarr, and their callbacks happen container-to-container,
+      # which bypasses app_proxy entirely.
+      #
+      # Note that Tdarr's UI holds a websocket open; app_proxy forwards it, so do
+      # not "fix" a slow first paint by opening the proxy up.
+
+  server:
+    # Upstream publishes real release tags and the image carries the same string,
+    # so the tag is meaningful and the digest pins the exact build behind it.
+    # Lives on Docker Hub, not GHCR: ghcr.io/haveagitgat/tdarr stopped at 2.50
+    # and is not where the 3.x line is published.
+    image: haveagitgat/tdarr:3.10.00@sha256:98137b694eed678f14ebc5f1d594d87ff8086df5cbc04203a15a53d95fe518b7
+    restart: on-failure
+    environment:
+      - TZ=${TZ:-Etc/UTC}
+      # Umbrel runs apps and mounts as the umbrel account (uid 1000). Tdarr uses
+      # these to own the files it writes, so a re-encoded file stays readable by
+      # Silo and editable by Radarr.
+      - PUID=1000
+      - PGID=1000
+      - UMASK=002
+      # The internal node reaches the server over loopback inside this container,
+      # so only the web UI needs publishing through app_proxy.
+      - serverIP=0.0.0.0
+      - serverPort=8266
+      - webUIPort=8265
+      # Server and worker node in one container. A separate node container would
+      # need its own media mounts and its own digest to keep current, for no gain
+      # on a single machine.
+      - internalNode=true
+      - inContainer=true
+      - nodeName=UmbrelNode
+      - ffmpegVersion=7
+      # umbrelOS auth is the only login in front of this, which is the point.
+      - auth=false
+      - maxLogSizeMB=10
+      # Empty on purpose: Tdarr otherwise refreshes its plugin list on a timer,
+      # and this package should not reach out to GitHub on its own schedule.
+      - cronPluginUpdate=
+    volumes:
+      # Tdarr's database, flows, plugins and library cache. Losing this loses
+      # every flow you built, so it lives in the app's data directory.
+      - ${APP_DATA_DIR}/data/server:/app/server
+      - ${APP_DATA_DIR}/data/configs:/app/configs
+      - ${APP_DATA_DIR}/data/logs:/app/logs
+      # Encoding scratch space. Deliberately on the app's own storage rather than
+      # inside the media folder: a half-written encode should not appear in a
+      # library scan, and this way the media disk only ever holds finished files.
+      # The finished file is copied over the original afterwards.
+      - ${APP_DATA_DIR}/data/transcode-cache:/temp
+      # Umbrel's shared Downloads folder, read-write. Tdarr replaces files in
+      # place, so it cannot be read-only, and it is the same folder Radarr and
+      # Sonarr write to - which is what lets a re-encode keep its path and stay
+      # known to them instead of being seen as a deletion followed by an import.
+      # The Media Library folderAccess entry in umbrel-app.yml adds /media the
+      # same way.
+      - ${UMBREL_ROOT}/data/storage/downloads:/downloads
