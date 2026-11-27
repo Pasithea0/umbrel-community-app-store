@@ -1,31 +1,29 @@
-name: Update Murmur
+name: Update Vio
 
-# Keeps the packaged Murmur (Pasithea) pinned to the newest commit on the `dev`
-# branch of the fork it is built from, so this store does not need manual upkeep
-# when that branch moves.
+# Keeps the packaged Vio pinned to the newest kipsilabs/Vio main commit, so the
+# app store does not need manual upkeep when upstream ships.
 #
 # Deliberately not triggered by push: the job commits to this repository, and a
-# push trigger would make it re-run against its own commit. The image it pins is
-# built by Pasithea0/murmur's own "Dev image" workflow, so a run that finds no
-# image for the newest commit simply does nothing and tries again tomorrow.
+# push trigger would make it re-run against its own commit.
 
 on:
   schedule:
-    # A daily check is enough; the offset avoids the top-of-hour rush on
-    # GitHub's scheduler, and the other updaters' minutes.
-    - cron: "33 5 * * *"
+    # Upstream builds from main continuously, so a daily check is enough. The
+    # offset avoids the top-of-hour rush on GitHub's scheduler, and the other
+    # updaters' minutes.
+    - cron: "43 5 * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: update-murmur
+  group: update-vio
   cancel-in-progress: false
 
 jobs:
   update:
-    name: Repin Murmur and commit
+    name: Repin Vio and commit
     runs-on: ubuntu-latest
     steps:
       - name: Check out
@@ -46,28 +44,28 @@ jobs:
           go install github.com/google/go-containerregistry/cmd/crane@latest
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      - name: Repin to the newest fork commit
+      - name: Repin to the newest upstream commit
         env:
           # Only used to raise the GitHub API rate limit when resolving the
-          # fork's head commit. The image digests come from the registries.
+          # upstream head commit. The image digests come from the registries.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/update-murmur.sh
+        run: ./scripts/update-vio.sh
 
       - name: Lint the package before committing
-        run: npm run lint:apps -- pasithea-murmur --check-images
+        run: npm run lint:apps -- pasithea-vio --check-images
 
       - name: Commit and push
         run: |
           set -euo pipefail
           # Scope the commit to the app package; the repin script only ever
           # writes those two files.
-          if git diff --quiet -- pasithea-murmur; then
+          if git diff --quiet -- pasithea-vio; then
             echo "Nothing to commit - the package is already current."
             exit 0
           fi
-          version="$(sed -nE 's/^version: *"?([^"]*)"? *$/\1/p' pasithea-murmur/umbrel-app.yml | head -1)"
+          version="$(sed -nE 's/^version: *"?([^"]*)"? *$/\1/p' pasithea-vio/umbrel-app.yml | head -1)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add pasithea-murmur
-          git commit -m "chore(murmur): update package to ${version}"
+          git add pasithea-vio
+          git commit -m "chore(vio): update package to ${version}"
           git push

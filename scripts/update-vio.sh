@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 #
-# Repin the Murmur (Pasithea) Umbrel package to the newest commit on the `dev`
-# branch of the fork it is built from.
+# Repin the Vio Umbrel package to the newest kipsilabs/Vio main commit.
 #
-# This app is not built from an upstream release: Pasithea0/murmur's `dev`
-# branch carries the group-conversations work, and its own "Dev image" workflow
-# publishes ghcr.io/pasithea0/murmur:dev-<commit sha> for every push there. So
-# this follows that branch: it resolves the head commit, checks that GHCR has
-# actually published an image for that exact commit, and repins the package when
-# the digest moves. It also refreshes the digest of the bundled Hermes image,
-# whose versioned tag is rebuilt upstream over time.
+# Vio is a fork of Silo-Server/silo-server and publishes no GitHub releases or
+# tags, so there is no version to bump against. Instead this follows main: it
+# resolves the head commit, checks that GHCR has actually published an image for
+# that exact commit, and repins the package when the digest moves. It also
+# refreshes the digests of the bundled PostgreSQL and Redis images, whose
+# versioned tags are rebuilt upstream over time.
 #
 # Exit codes:
 #   0  nothing to do, or the package was updated
@@ -22,13 +20,13 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE="${REPO_ROOT}/pasithea-murmur/docker-compose.yml"
-MANIFEST="${REPO_ROOT}/pasithea-murmur/umbrel-app.yml"
+COMPOSE="${REPO_ROOT}/pasithea-vio/docker-compose.yml"
+MANIFEST="${REPO_ROOT}/pasithea-vio/umbrel-app.yml"
 
-FORK_REPO="Pasithea0/murmur"
-FORK_BRANCH="dev"
-MURMUR_IMAGE="ghcr.io/pasithea0/murmur"
-HERMES_IMAGE="ghcr.io/getumbrel/hermes-agent-umbrel:v0.22.5-4"
+UPSTREAM_REPO="kipsilabs/Vio"
+VIO_IMAGE="ghcr.io/kipsilabs/vio"
+POSTGRES_IMAGE="pgvector/pgvector:pg18"
+REDIS_IMAGE="redis:8.2-alpine"
 
 API="https://api.github.com"
 
@@ -72,17 +70,15 @@ require_multi_arch() {
   done
 }
 
-# --- fork helpers ------------------------------------------------------------
+# --- upstream helpers --------------------------------------------------------
 
-# Fetch the head commit of the branch this package follows.
-latest_fork_sha() {
+# Fetch the head commit of upstream's default branch.
+latest_upstream_sha() {
   local json
-  local auth=()
-  [[ -n "${GITHUB_TOKEN:-}" ]] && auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
   json="$(curl -fsSL \
     -H "Accept: application/vnd.github+json" \
-    "${auth[@]}" \
-    "${API}/repos/${FORK_REPO}/commits/${FORK_BRANCH}")" || die "GitHub API request failed"
+    ${GITHUB_TOKEN:+-H "Authorization: Bearer ${GITHUB_TOKEN}"} \
+    "${API}/repos/${UPSTREAM_REPO}/commits/main")" || die "GitHub API request failed"
 
   local sha
   sha="$(jq -r '.sha // empty' <<<"$json")"
@@ -103,7 +99,7 @@ current_image() {
 }
 
 # Split "repo:tag@sha256:digest" into its parts.
-image_tag()         { sed -E 's|^(.+):([^:@/]+)@sha256:[a-f0-9]{64}$|\2|' <<<"$1"; }
+image_tag()    { sed -E 's|^(.+):([^:@/]+)@sha256:[a-f0-9]{64}$|\2|' <<<"$1"; }
 image_digest_part() { sed -E 's|^.+@(sha256:[a-f0-9]{64})$|\1|' <<<"$1"; }
 
 current_version() { sed -nE 's/^version: *"?([^"]*)"? *$/\1/p' "$MANIFEST" | head -1; }
@@ -145,52 +141,55 @@ PY
 
 command -v jq >/dev/null 2>&1 || die "jq is required"
 
-sha="$(latest_fork_sha)"
+sha="$(latest_upstream_sha)"
 short_sha="${sha:0:7}"
-log "${FORK_REPO} ${FORK_BRANCH}: ${sha} (${short_sha})"
+log "upstream main: ${sha} (${short_sha})"
 
-murmur_ref="${MURMUR_IMAGE}:dev-${sha}"
-if ! digest="$(image_digest "$murmur_ref")" || [[ -z "$digest" ]]; then
-  log "no published image for ${short_sha} yet (the fork's Dev image workflow is still building) - nothing to do"
+vio_ref="${VIO_IMAGE}:${sha}"
+if ! digest="$(image_digest "$vio_ref")" || [[ -z "$digest" ]]; then
+  log "no published image for ${short_sha} yet (Vio CI still building) - nothing to do"
   exit 0
 fi
 log "image digest:  ${digest}"
-require_multi_arch "$murmur_ref"
+require_multi_arch "$vio_ref"
 
-# Resolve the bundled Hermes digest too; a rebuilt versioned tag is a real update.
-hermes_ref_digest="$(image_digest "$HERMES_IMAGE")" || die "could not resolve ${HERMES_IMAGE}"
+# Resolve dependency digests too; a rebuilt versioned tag is a real update.
+pg_ref_digest="$(image_digest "$POSTGRES_IMAGE")" || die "could not resolve ${POSTGRES_IMAGE}"
+redis_ref_digest="$(image_digest "$REDIS_IMAGE")" || die "could not resolve ${REDIS_IMAGE}"
 
-current_murmur="$(current_image web)"
-current_murmur_tag="$(image_tag "$current_murmur")"
-current_murmur_digest="$(image_digest_part "$current_murmur")"
-current_hermes_digest="$(image_digest_part "$(current_image hermes)")"
+current_vio="$(current_image server)"
+current_vio_tag="$(image_tag "$current_vio")"
+current_vio_digest="$(image_digest_part "$current_vio")"
+current_pg_digest="$(image_digest_part "$(current_image postgres)")"
+current_redis_digest="$(image_digest_part "$(current_image redis)")"
 
-murmur_changed=false
-[[ "$current_murmur_tag" == "dev-${sha}" && "$current_murmur_digest" == "$digest" ]] || murmur_changed=true
+vio_changed=false
+[[ "$current_vio_tag" == "$sha" && "$current_vio_digest" == "$digest" ]] || vio_changed=true
 
-hermes_changed=false
-[[ "$current_hermes_digest" == "$hermes_ref_digest" ]] || hermes_changed=true
+deps_changed=()
+[[ "$current_pg_digest" == "$pg_ref_digest" ]] || deps_changed+=("postgres")
+[[ "$current_redis_digest" == "$redis_ref_digest" ]] || deps_changed+=("redis")
 
-if [[ "$murmur_changed" == false && "$hermes_changed" == false ]]; then
+if [[ "$vio_changed" == false && ${#deps_changed[@]} -eq 0 ]]; then
   log "already pinned to ${short_sha}; no changes"
   exit 0
 fi
 
-set_service_image web "${murmur_ref}@${digest}"
-set_service_image hermes "${HERMES_IMAGE}@${hermes_ref_digest}"
+set_service_image server "${vio_ref}@${digest}"
+set_service_image postgres "pgvector/pgvector:pg18@${pg_ref_digest}"
+set_service_image redis "redis:8.2-alpine@${redis_ref_digest}"
 
-if [[ "$murmur_changed" == true ]]; then
+if [[ "$vio_changed" == true ]]; then
   set_version "$short_sha"
-  if [[ "$current_murmur_tag" == dev-* && "${current_murmur_tag#dev-}" =~ ^[0-9a-f]{40}$ ]]; then
-    from="${current_murmur_tag#dev-}"
-    compare="Full changes: https://github.com/${FORK_REPO}/compare/${from}...${sha}"
+  if [[ "$current_vio_tag" =~ ^[0-9a-f]{40}$ ]]; then
+    compare="Full changes: https://github.com/${UPSTREAM_REPO}/compare/${current_vio_tag}...${sha}"
   else
-    compare="Full changes: https://github.com/${FORK_REPO}/commits/${FORK_BRANCH}"
+    compare="Full changes: https://github.com/${UPSTREAM_REPO}/commits/main"
   fi
-  set_release_notes "Pasithea's Murmur updated to fork commit ${short_sha}. ${compare}"
-  log "murmur repinned: ${current_murmur_tag} -> dev-${sha}"
+  set_release_notes "Vio updated to upstream commit ${short_sha}. ${compare}"
+  log "vio repinned: ${current_vio_tag} -> ${short_sha}"
 else
-  # Package-only change: the built-from version is unchanged, so keep it and mark
+  # Package-only change: the upstream version is unchanged, so keep it and mark
   # the revision with a patch suffix, as the Umbrel update guide prescribes.
   current="$(current_version)"
   if [[ "$current" =~ ^(.+)-patch\.([0-9]+)$ ]]; then
@@ -199,8 +198,8 @@ else
     new_version="${current}-patch.1"
   fi
   set_version "$new_version"
-  set_release_notes "Refreshed the bundled Hermes image (${HERMES_IMAGE})."
-  log "bundled Hermes repinned; version ${current} -> ${new_version}"
+  set_release_notes "Refreshed bundled images (${deps_changed[*]})."
+  log "dependency images repinned; version ${current} -> ${new_version}"
 fi
 
 log "done"

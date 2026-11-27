@@ -97,34 +97,33 @@ encoding. Where the iGPU is usable, 1080p HEVC finishes in minutes; without it,
 software x265 still works but pins every core for hours, so start with one file
 and conservative settings before pointing a flow at the library.
 
-### Murmur (Pasithea)
+### Vio
 
-Murmur is a phone-first home for Hermes agents: agents with personalities, one
-or several of them in a chat, apps, routines, memory, WhatsApp and Telegram.
-This package is Pasithea's own build of it — made from a branch of a fork rather
-than from a release — and the one thing it adds is that a **group chat holds
-more than one conversation**: Group info lists a group's conversations and
-starts new ones, so asking something new never means making a new group and
-adding everyone to it again.
+Vio is a self-hosted media streaming server for films, series, audiobooks,
+ebooks, podcasts and manga, and a fork of Silo. Setup is the same as Silo's
+above: pick media with the **Media Library** setting or drop files in
+Downloads, open Vio, create the admin account, then add a library pointing at
+`/media` or `/downloads`.
 
-Everything else is the same as the official app, including the Hermes it ships
-with (Hermes Agent 0.22.5) and what it does when the Hermes Agent app is already
-installed: it finds it and offers to use that instead, so your agents and chats
-stay where they are. It can be installed beside the official Murmur — the two
-keep their own data and do not share a login.
+- Upstream: <https://github.com/kipsilabs/Vio>
+- Port **8106**; Jellyfin/Emby clients on **18097**, Audiobookshelf clients on
+  **13380**
+- Vio publishes no releases, so the manifest version is the commit it was built
+  from, exactly as with Silo.
 
-- Upstream: <https://github.com/getumbrel/murmur>
-- This build: <https://github.com/Pasithea0/murmur> (branch `dev`)
-- Port **8105**; the official app keeps 18793.
+It keeps its own PostgreSQL (with pgvector), Redis, database and data folder, so
+it can be installed beside Silo and beside the official Silo app: the two share
+no catalog, no account and no login, and updating one never touches the other's
+data. Vio is pre-release software and says as much itself — APIs, configuration
+and migrations may change between builds — so back up
+`~/umbrel/app-data/pasithea-vio/data/postgres` before an update you care about.
 
-The password Murmur signs in to its own Hermes with, and the key that keeps that
-session alive, are derived from Umbrel's device seed by
-`pasithea-murmur/exports.sh`, so neither is in this repository. The `GPU`
-permission is inherited from the official package, where it is what lets the
-bundled Hermes run a model on the Umbrel itself.
+Its compatibility ports are shifted one past Silo's (18096 and 13379) because
+the official Jellyfin and Audiobookshelf apps already own 8096 and 13378.
 
-If you would rather run upstream's release than this build, install **Murmur**
-from the Umbrel App Store and remove this one.
+`SECRET_KEY` and the PostgreSQL password are derived from Umbrel's device seed
+by `pasithea-vio/exports.sh`, so neither is in this repository. As with Silo,
+this package does not configure hardware transcoding.
 
 ## Updates are automatic
 
@@ -175,22 +174,18 @@ that the image has to be resolved from Docker Hub rather than GHCR. Both
 architectures are checked before anything is written, and manifest `version`
 follows the release so umbrelOS offers the update in the usual way.
 
-### Murmur (Pasithea)
+### Vio
 
-`pasithea-murmur` is kept current by
-[`.github/workflows/update-murmur.yml`](.github/workflows/update-murmur.yml),
-daily and on demand, and it follows a fork branch rather than an upstream
-release: `Pasithea0/murmur`'s `dev`. That fork's own
-[Dev image](https://github.com/Pasithea0/murmur/blob/dev/.github/workflows/dev-image.yml)
-workflow builds `ghcr.io/pasithea0/murmur:dev-<commit>` on every push there, so
-the repin step is Silo's: resolve the branch head, wait until GHCR has an image
-for that exact commit covering both architectures, repin tag and digest, and
-refresh the digest of the bundled Hermes image. Manifest `version` is the short
-commit, and the release notes link the commits between it and the last one.
-
-So the loop is: push to `dev` in the fork, let its image build finish, and the
-next daily run puts it in the store. To publish a change immediately, run this
-repository's **Update Murmur** workflow from the Actions tab.
+`pasithea-vio` is kept current by
+[`.github/workflows/update-vio.yml`](.github/workflows/update-vio.yml), also
+daily and on demand. Vio is a fork that publishes no releases or tags either, so
+this is Silo's repin applied to it: resolve the head of `kipsilabs/Vio` main,
+wait until GHCR has `ghcr.io/kipsilabs/vio:<commit>` covering both
+architectures, repin tag and digest, and refresh the bundled PostgreSQL and
+Redis digests. Manifest `version` is the short commit and the release notes link
+the commits since the last one. Vio's own CI has to finish a commit's image
+before the package can move to it; until then the run does nothing and the next
+one picks it up.
 
 ### Running it yourself
 
@@ -200,7 +195,7 @@ repository's **Update Murmur** workflow from the Actions tab.
 
 Every app has its own repin script — `scripts/update-torbox.sh`,
 `scripts/update-maintainerr.sh`, `scripts/update-tdarr.sh` and
-`scripts/update-murmur.sh` work the same way,
+`scripts/update-vio.sh` work the same way,
 each on its own package. Each
 needs `curl`, `jq`, and either [`crane`](https://github.com/google/go-containerregistry)
 or `docker buildx`. It prints what it found and either repins the package or
@@ -223,19 +218,21 @@ and pull request.
 
 ### Known lint warnings
 
-`npm run lint:apps` reports four warnings, all intentional.
+`npm run lint:apps` reports seven warnings, all intentional.
 
 Three are `access.host_mount` warnings on `pasithea-silo` for `/proc/meminfo`,
-`/proc/stat`, and `/proc/loadavg`. Upstream mounts them so Silo reports its own
-CPU, load, and memory rather than the physical machine's, which matters when the
-Docker host is itself an LXC container. They are read-only single-file mounts,
-and on bare metal or a VM they are the same files Silo would read anyway.
+`/proc/stat`, and `/proc/loadavg`. Three more are the same warning on
+`pasithea-vio`, for the same reason: Vio is a Silo fork and mounts them so it
+reports its own CPU, load, and memory rather than the physical machine's, which
+matters when the Docker host is itself an LXC container. They are read-only
+single-file mounts, and on bare metal or a VM they are the same files the app
+would read anyway.
 
-The fourth is an `image.latest` warning on `pasithea-torbox`: upstream publishes
+The seventh is an `image.latest` warning on `pasithea-torbox`: upstream publishes
 no release tags at all, only `latest`, so a digest-pinned `latest` is the only
-way to pin that build. `pasithea-silo` never triggers it because its images are
-tagged with the commit they were built from, and `pasithea-maintainerr` publishes
-real release tags and is pinned by version.
+way to pin that build. `pasithea-silo` and `pasithea-vio` never trigger it
+because their images are tagged with the commit they were built from, and
+`pasithea-maintainerr` publishes real release tags and is pinned by version.
 
 ## Layout
 
@@ -259,7 +256,7 @@ pasithea-tdarr/               the Tdarr app package
   umbrel-app.yml
   docker-compose.yml
   data/                       committed bind-mount sources
-pasithea-murmur/              the Murmur (Pasithea) app package
+pasithea-vio/                 the Vio app package
   umbrel-app.yml
   docker-compose.yml
   exports.sh                  derived secrets
@@ -268,6 +265,6 @@ scripts/update-silo.sh        the repin logic the workflow calls
 scripts/update-torbox.sh      the repin logic the workflow calls
 scripts/update-maintainerr.sh  the repin logic the workflow calls
 scripts/update-tdarr.sh       the repin logic the workflow calls
-scripts/update-murmur.sh      the repin logic the workflow calls
+scripts/update-vio.sh        the repin logic the workflow calls
 .tools/lint-apps.mjs          vendored Umbrel linter
 ```
