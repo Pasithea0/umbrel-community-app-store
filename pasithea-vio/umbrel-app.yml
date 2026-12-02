@@ -18,7 +18,7 @@ folderAccess:
         readOnly: true
 category: media
 name: Vio
-version: "29a6130"
+version: "bbab4e3"
 tagline: Self-hosted media streaming server
 description: >-
   Vio is a self-hosted media streaming server for films, series, audiobooks,
@@ -69,7 +69,7 @@ path: ""
 icon: https://raw.githubusercontent.com/kipsilabs/Vio/main/assets/icon.png
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Vio updated to upstream commit 29a6130. Full changes: https://github.com/kipsilabs/Vio/compare/ffaac48fd29bc0265b169dd35f58f8ae13d5fdc9...29a61306834a153e43ed06310c850309b569cd31"
+releaseNotes: "Vio updated to upstream commit bbab4e3. Full changes: https://github.com/kipsilabs/Vio/compare/29a61306834a153e43ed06310c850309b569cd31...bbab4e3631283d705e3af17ee3192d7884f8e965"
 permissions:
   - STORAGE_DOWNLOADS
 submitter: Pasithea0
