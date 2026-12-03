@@ -351,11 +351,19 @@ def walk_mount(workers: int) -> list[tuple[str, str, int]]:
     return found
 
 
-def collect() -> list[dict]:
-    """One candidate per playable file, named from its own release name."""
+def collect() -> tuple[list[dict], dict[str, list[str]]]:
+    """One candidate per playable file, plus every file name per directory.
+
+    The directory map exists so sidecar subtitles can be found without a second
+    listing of the mount: one round-trip per title would cost more than the
+    whole crawl.
+    """
     candidates: list[dict] = []
     files_seen = 0
     listings = walk_mount(int(os.environ.get("TORBOX_WALK_WORKERS", "8") or 8))
+    directory_files: dict[str, list[str]] = {}
+    for root, name, _size in listings:
+        directory_files.setdefault(root, []).append(name)
 
     for root, name, size in listings:
         stem, extension = os.path.splitext(name)
@@ -400,7 +408,7 @@ def collect() -> list[dict]:
         candidates.append(info)
 
     log(f"walked {files_seen} video files, {len(candidates)} usable")
-    return candidates
+    return candidates, directory_files
 
 
 def identity(candidate: dict) -> None:
@@ -445,19 +453,7 @@ def target_for(path: str) -> str:
     return f"{TARGET_PREFIX}/{os.path.relpath(path, SOURCE)}"
 
 
-def sibling_subtitles(origin: str, stem: str) -> list[str]:
-    try:
-        entries = os.listdir(origin)
-    except OSError:
-        return []
-    return [
-        os.path.join(origin, entry)
-        for entry in entries
-        if os.path.splitext(entry)[1].lower() in SUBTITLE_EXT and os.path.splitext(entry)[0].startswith(stem)
-    ]
-
-
-def write_tree(winners: dict[str, dict]) -> tuple[int, int, int]:
+def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) -> tuple[int, int, int]:
     staging = f"{CLEAN}.build"
     shutil.rmtree(staging, ignore_errors=True)
     os.makedirs(staging, exist_ok=True)
@@ -495,15 +491,20 @@ def write_tree(winners: dict[str, dict]) -> tuple[int, int, int]:
         os.symlink(target_for(candidate["path"]), destination)
 
         stem = os.path.splitext(destination)[0]
-        for subtitle in sibling_subtitles(os.path.dirname(candidate["path"]), os.path.splitext(candidate["name"])[0]):
-            suffix = os.path.basename(subtitle)[len(os.path.splitext(candidate["name"])[0]):]
-            link = f"{stem}{suffix}"
-            if not os.path.lexists(link):
-                try:
-                    os.symlink(target_for(subtitle), link)
-                    subtitles += 1
-                except OSError:
-                    pass
+        origin = os.path.dirname(candidate["path"])
+        origin_stem = os.path.splitext(candidate["name"])[0]
+        for entry in directory_files.get(origin, []):
+            entry_stem, entry_ext = os.path.splitext(entry)
+            if entry_ext.lower() not in SUBTITLE_EXT or not entry_stem.startswith(origin_stem):
+                continue
+            link = f"{stem}{entry[len(origin_stem):]}"
+            if os.path.lexists(link):
+                continue
+            try:
+                os.symlink(target_for(os.path.join(origin, entry)), link)
+                subtitles += 1
+            except OSError:
+                pass
 
     shutil.rmtree(CLEAN, ignore_errors=True)
     os.rename(staging, CLEAN)
@@ -523,7 +524,7 @@ def build_once() -> bool:
         return False
 
     started = time.time()
-    candidates = collect()
+    candidates, directory_files = collect()
     if not candidates:
         log("no usable video files; leaving the existing tree alone")
         return False
@@ -532,7 +533,7 @@ def build_once() -> bool:
             identity(candidate)
         log(f"tmdb resolved {sum(1 for c in candidates if c.get('tmdb'))} of {len(candidates)} files")
     winners = winners_of(candidates)
-    movies, episodes, subtitles = write_tree(winners)
+    movies, episodes, subtitles = write_tree(winners, directory_files)
     log(
         f"built {CLEAN}: {movies} movies, {episodes} episodes, {subtitles} subtitles, "
         f"{len(candidates) - len(winners)} duplicates dropped, {time.time() - started:.0f}s"
