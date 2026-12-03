@@ -232,6 +232,10 @@ class Tmdb:
         self.cache.setdefault("season", {})
         self.dirty = False
 
+    def pace(self) -> None:
+        """Stay well inside TMDB's rate limit."""
+        time.sleep(0.05)
+
     def save(self) -> None:
         if not self.available or not self.dirty:
             return
@@ -244,11 +248,16 @@ class Tmdb:
     def get(self, path: str, **params) -> dict | None:
         if not self.available:
             return None
-        params["api_key"] = TMDB_KEY
+        headers = {"Accept": "application/json"}
+        if TMDB_KEY.startswith("eyJ"):  # v4 read token (JWT): header auth
+            headers["Authorization"] = f"Bearer {TMDB_KEY}"
+        else:
+            params["api_key"] = TMDB_KEY
         url = f"https://api.themoviedb.org/3{path}?{urllib.parse.urlencode(params)}"
         for attempt in range(3):
             try:
-                with urllib.request.urlopen(url, timeout=20) as response:
+                request = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(request, timeout=20) as response:
                     payload = json.load(response)
                     return payload if isinstance(payload, dict) else None
             except urllib.error.HTTPError as err:
@@ -272,8 +281,14 @@ class Tmdb:
         if year:
             params["year" if kind == "movie" else "first_air_date_year"] = year
         payload = self.get(endpoint, **params)
-        hit = None
         results = (payload or {}).get("results") or []
+        if not results and year:
+            # A year in the release name is the release year, not always TMDB's;
+            # retry without it before giving up on the title.
+            params.pop("year" if kind == "movie" else "first_air_date_year", None)
+            payload = self.get(endpoint, **params)
+            results = (payload or {}).get("results") or []
+        hit = None
         if results:
             best = results[0]
             hit = {
@@ -411,17 +426,34 @@ def collect() -> tuple[list[dict], dict[str, list[str]]]:
     return candidates, directory_files
 
 
-def identity(candidate: dict) -> None:
-    hit = TMDB.search(candidate["title"], candidate["year"], candidate["kind"])
-    if not hit:
-        return
-    if hit.get("id"):
-        candidate["tmdb"] = hit["id"]
-    if hit.get("title"):
-        candidate["title"] = hit["title"]
-    date = str(hit.get("date") or "")
-    if not candidate.get("year") and len(date) >= 4 and date[:4].isdigit():
-        candidate["year"] = int(date[:4])
+def resolve_identities(candidates: list[dict]) -> None:
+    """One TMDB lookup per distinct title, applied to every file of it.
+
+    33k files share a few thousand titles; asking per file would spend an hour
+    on requests that all return the same answer.
+    """
+    groups: dict[tuple, list[dict]] = {}
+    for candidate in candidates:
+        key = (candidate["kind"], re.sub(r"[^a-z0-9]+", "", candidate["title"].lower()), candidate["year"] or "")
+        groups.setdefault(key, []).append(candidate)
+
+    resolved = 0
+    for index, group in enumerate(groups.values(), 1):
+        hit = TMDB.search(group[0]["title"], group[0]["year"], group[0]["kind"])
+        if hit and hit.get("id"):
+            resolved += 1
+            date = str(hit.get("date") or "")
+            year = int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else None
+            for candidate in group:
+                candidate["tmdb"] = hit["id"]
+                if hit.get("title"):
+                    candidate["title"] = hit["title"]
+                if not candidate.get("year") and year:
+                    candidate["year"] = year
+        if index % 200 == 0:
+            log(f"tmdb: {index}/{len(groups)} titles, {resolved} resolved")
+        TMDB.pace()
+    log(f"tmdb: {len(groups)} titles, {resolved} resolved")
 
 
 def score(candidate: dict) -> float:
@@ -555,9 +587,7 @@ def build_once() -> bool:
         log("no usable video files; leaving the existing tree alone")
         return False
     if TMDB.available:
-        for candidate in candidates:
-            identity(candidate)
-        log(f"tmdb resolved {sum(1 for c in candidates if c.get('tmdb'))} of {len(candidates)} files")
+        resolve_identities(candidates)
     winners = winners_of(candidates)
     movies, episodes, subtitles, removed = write_tree(winners, directory_files)
     log(
