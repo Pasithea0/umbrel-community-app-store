@@ -483,6 +483,11 @@ def resolve_identities(candidates: list[dict]) -> None:
             log(f"tmdb: {index}/{len(groups)} titles, {resolved} resolved")
         TMDB.pace()
     log(f"tmdb: {len(groups)} titles, {resolved} resolved")
+    if len(groups) >= 20 and resolved == 0:
+        # Every lookup failed: TMDB is down or the key is wrong. Publishing the
+        # filtered result would empty the library, so fall back to unfiltered.
+        log("tmdb answered nothing; publishing without its filter this pass")
+        TMDB.available = False
 
 
 def score(candidate: dict) -> float:
@@ -627,6 +632,11 @@ def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) 
             except OSError:
                 pass
 
+    if not expected:
+        # Nothing to publish. Pruning here would delete the whole library, so a
+        # bad pass (TMDB down, mount half-read) leaves the old tree alone.
+        log("nothing to publish this pass; leaving the existing tree untouched")
+        return movies, episodes, subtitles, 0
     removed = prune(expected)
     return movies, episodes, subtitles, removed
 
