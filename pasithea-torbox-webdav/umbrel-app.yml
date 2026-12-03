@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: media
 name: TorBox WebDAV
-version: "0.5.0"
+version: "0.6.0"
 tagline: Mount your TorBox cloud files as a folder the media apps can read
 description: >-
   TorBox WebDAV mounts your TorBox account's WebDAV endpoint
@@ -100,5 +100,20 @@ environment:
       - namer
     default: ""
     note: Optional TMDB API key. Adds canonical titles, years, tmdb ids and real episode titles to the clean tree.
+  - name: TORBOX_SILO_URL
+    services:
+      - namer
+    default: ""
+    note: Optional. The media server to rescan after each rebuild, e.g. http://pasithea-silo_server_1:8080.
+  - name: TORBOX_SILO_API_KEY
+    services:
+      - namer
+    default: ""
+    note: Optional. Admin API key for that server (Silo → Settings → API Keys). Stored with the app's settings, never in this repository.
+  - name: TORBOX_SILO_LIBRARY_ID
+    services:
+      - namer
+    default: "4"
+    note: Optional. Library to rescan. The TorBox library's id in Silo.
 submitter: Pasithea0
 submission: https://github.com/Pasithea0/umbrel-community-app-store

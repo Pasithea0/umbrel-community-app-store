@@ -42,6 +42,11 @@ SOURCE = os.environ.get("TORBOX_SOURCE", "/src")
 CLEAN = os.environ.get("TORBOX_CLEAN", "/clean")
 TARGET_PREFIX = os.environ.get("TORBOX_TARGET_PREFIX", "/torbox").rstrip("/")
 TMDB_KEY = os.environ.get("TORBOX_TMDB_API_KEY", "").strip()
+# Optional: ask the media server to rescan right after a rebuild, while the
+# mount's directory cache is still warm from the crawl.
+SILO_URL = os.environ.get("TORBOX_SILO_URL", "").rstrip("/")
+SILO_KEY = os.environ.get("TORBOX_SILO_API_KEY", "").strip()
+SILO_LIBRARY = os.environ.get("TORBOX_SILO_LIBRARY_ID", "4").strip()
 REBUILD_HOURS = float(os.environ.get("TORBOX_REBUILD_HOURS", "6") or 6)
 
 VIDEO_EXT = {
@@ -654,8 +659,31 @@ def build_once() -> bool:
         f"{len(candidates) - len(winners)} duplicates dropped, {removed} stale links removed, "
         f"{time.time() - started:.0f}s"
     )
+    trigger_scan()
     TMDB.save()
     return True
+
+
+def trigger_scan() -> None:
+    """Ask Silo to rescan the library, right after the tree was rewritten.
+
+    Doing it here means the walk lands while rclone's directory cache is still
+    warm from the crawl, instead of hours later when every symlink resolution
+    costs a fresh WebDAV listing.
+    """
+    if not (SILO_URL and SILO_KEY):
+        return
+    url = f"{SILO_URL}/api/v2/scan"
+    body = json.dumps({"library_id": SILO_LIBRARY}).encode()
+    request = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={"Authorization": f"Bearer {SILO_KEY}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            log(f"asked Silo to rescan library {SILO_LIBRARY}: HTTP {response.status}")
+    except Exception as err:
+        log(f"could not ask Silo to rescan: {err}")
 
 
 def main() -> int:
