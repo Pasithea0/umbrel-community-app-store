@@ -471,12 +471,22 @@ def resolve_identities(candidates: list[dict]) -> None:
 
 
 def score(candidate: dict) -> float:
-    resolution = {"2160p": 4, "4k": 4, "uhd": 4, "1080p": 3, "1080i": 2, "720p": 2, "576p": 1, "480p": 0}.get(
-        candidate["quality"]["resolution"], 1
-    )
-    modern_codec = 1 if candidate["quality"]["codec"] in {"X265", "HEVC", "H.265", "AV1"} else 0
-    english = 1 if {"ENG", "MULTi", "DUAL"} & set(candidate["quality"]["langs"]) else 0
-    return resolution * 1000 + english * 250 + modern_codec * 100 + min(candidate["size"] / 1024 ** 3, 99) * 0.5
+    """Higher is better: resolution, then source, then codec, language, size.
+
+    Size only breaks ties between releases that are otherwise equal — it is a
+    rough bitrate proxy at that point, not a quality signal on its own.
+    """
+    quality = candidate["quality"]
+    resolution = {
+        "2160p": 4, "4k": 4, "uhd": 4, "1080p": 3, "1080i": 2, "720p": 2, "576p": 1, "480p": 0,
+    }.get(quality["resolution"], 1)
+    source = {
+        "REMUX": 6, "BLURAY": 5, "BLU-RAY": 5, "BDRIP": 4, "BRRIP": 4, "WEB-DL": 3,
+        "WEBDL": 3, "WEBRIP": 2, "HDTV": 1, "PDTV": 1, "DVDRIP": 1, "HDRIP": 1,
+    }.get(quality["source"], 2)
+    modern_codec = 1 if quality["codec"] in {"X265", "HEVC", "H.265", "AV1"} else 0
+    english = 1 if {"ENG", "MULTi", "DUAL"} & set(quality["langs"]) else 0
+    return resolution * 100000 + source * 10000 + modern_codec * 1000 + english * 500 + min(candidate["size"] / 1024 ** 3, 99)
 
 
 def winners_of(candidates: list[dict]) -> tuple[dict[str, dict], int]:
