@@ -35,6 +35,8 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 SOURCE = os.environ.get("TORBOX_SOURCE", "/src")
 CLEAN = os.environ.get("TORBOX_CLEAN", "/clean")
@@ -300,62 +302,102 @@ class Tmdb:
 TMDB = Tmdb()
 
 
+def list_dir(path: str) -> list[tuple[str, bool, int]]:
+    """One directory listing: (name, is_dir, size). Never raises."""
+    entries = []
+    try:
+        with os.scandir(path) as iterator:
+            for entry in iterator:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        entries.append((entry.name, True, 0))
+                    elif entry.is_file(follow_symlinks=False):
+                        entries.append((entry.name, False, entry.stat(follow_symlinks=False).st_size))
+                except OSError:
+                    continue
+    except OSError as err:
+        log(f"cannot list {path}: {err}")
+    return entries
+
+
+def walk_mount(workers: int) -> list[tuple[str, str, int]]:
+    """Breadth-first crawl, several directories at a time.
+
+    A WebDAV listing costs about a second, so a serial walk of a few thousand
+    folders takes the best part of an hour; the same walk with a handful of
+    concurrent listings finishes in minutes.
+    """
+    found: list[tuple[str, str, int]] = []
+    queue: deque[tuple[str, int]] = deque([(SOURCE, 0)])
+    done = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while queue:
+            batch = []
+            while queue and len(batch) < workers * 4:
+                path, depth = queue.popleft()
+                batch.append((path, depth, pool.submit(list_dir, path)))
+            for path, depth, future in batch:
+                done += 1
+                for name, is_dir, size in future.result():
+                    full = os.path.join(path, name)
+                    if is_dir:
+                        if depth < 3 and name.lower() not in SKIP_DIR_NAMES and not name.startswith("."):
+                            queue.append((full, depth + 1))
+                    else:
+                        found.append((path, name, size))
+                if done % 200 == 0:
+                    log(f"listed {done} folders, {len(found)} files so far")
+    log(f"listed {done} folders, {len(found)} files")
+    return found
+
+
 def collect() -> list[dict]:
     """One candidate per playable file, named from its own release name."""
     candidates: list[dict] = []
     files_seen = 0
-    for root, dirs, files in os.walk(SOURCE, followlinks=False):
-        relative = os.path.relpath(root, SOURCE)
-        depth = 0 if relative == "." else relative.count(os.sep) + 1
-        if depth > 3:
-            dirs[:] = []
+    listings = walk_mount(int(os.environ.get("TORBOX_WALK_WORKERS", "8") or 8))
+
+    for root, name, size in listings:
+        stem, extension = os.path.splitext(name)
+        if extension.lower() not in VIDEO_EXT:
             continue
-        dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIR_NAMES and not d.startswith(".")]
+        if re.search(r"(?i)\b(sample|trailer)\b", stem):
+            continue
+        if size < 50 * 1024 * 1024:
+            continue
+        files_seen += 1
+
+        path = os.path.join(root, name)
         folder = os.path.basename(root) if root != SOURCE else ""
         folder_parts = split_release(folder) if folder else None
 
-        for name in files:
-            stem, extension = os.path.splitext(name)
-            if extension.lower() not in VIDEO_EXT:
-                continue
-            if re.search(r"(?i)\b(sample|trailer)\b", stem):
-                continue
-            path = os.path.join(root, name)
-            try:
-                size = os.path.getsize(path)
-            except OSError:
-                continue
-            if size < 50 * 1024 * 1024:
-                continue
-            files_seen += 1
-
-            own = split_release(stem)
-            info = dict(own)
-            # Inherit what the file name leaves out from the release folder.
-            if folder_parts:
-                if not info["season"] and folder_parts["season"]:
-                    info["season"] = folder_parts["season"]
-                    info["tail"] = f"{info['tail']} {folder_parts['tail']}"
-                if not info["episode"]:
-                    bare = BARE_EP_RE.match(stem.strip()) or EP_ONLY_RE.search(stem)
-                    if bare:
-                        info["episode"] = int(bare.group(1))
-                if folder_parts["episode"] and not info["episode"]:
-                    info["episode"] = folder_parts["episode"]
-                if (not info["title"] or len(info["title"]) < 2) or folder_parts["episode"]:
-                    info["title"] = folder_parts["title"]
-                    info["year"] = info["year"] or folder_parts["year"]
-            # A file name that is just the episode title keeps the folder's title.
-            if folder_parts and folder_parts["season"] and not folder_parts["episode"]:
+        own = split_release(stem)
+        info = dict(own)
+        # Inherit what the file name leaves out from the release folder.
+        if folder_parts:
+            if not info["season"] and folder_parts["season"]:
+                info["season"] = folder_parts["season"]
+                info["tail"] = f"{info['tail']} {folder_parts['tail']}"
+            if not info["episode"]:
+                bare = BARE_EP_RE.match(stem.strip()) or EP_ONLY_RE.search(stem)
+                if bare:
+                    info["episode"] = int(bare.group(1))
+            if folder_parts["episode"] and not info["episode"]:
+                info["episode"] = folder_parts["episode"]
+            if (not info["title"] or len(info["title"]) < 2) or folder_parts["episode"]:
                 info["title"] = folder_parts["title"]
                 info["year"] = info["year"] or folder_parts["year"]
+        # A file name that is just the episode title keeps the folder's title.
+        if folder_parts and folder_parts["season"] and not folder_parts["episode"]:
+            info["title"] = folder_parts["title"]
+            info["year"] = info["year"] or folder_parts["year"]
 
-            if not info["title"] or len(info["title"]) < 2:
-                continue
-            info["kind"] = "episode" if info["season"] and info["episode"] else "movie"
-            info["quality"] = quality_of(info["tail"], name)
-            info.update({"path": path, "size": size, "name": name})
-            candidates.append(info)
+        if not info["title"] or len(info["title"]) < 2:
+            continue
+        info["kind"] = "episode" if info["season"] and info["episode"] else "movie"
+        info["quality"] = quality_of(info["tail"], name)
+        info.update({"path": path, "size": size, "name": name})
+        candidates.append(info)
 
     log(f"walked {files_seen} video files, {len(candidates)} usable")
     return candidates
