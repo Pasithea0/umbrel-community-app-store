@@ -64,18 +64,24 @@ services:
         EOF
         chmod 600 /tmp/rclone.conf
         # Read-only: TorBox is the source of truth, nothing here writes back.
-        # --vfs-cache-mode off streams with range requests instead of filling
-        # the server's disk with copies of everything watched.
+        # --allow-non-empty is required because /torbox is already a bind mount.
+        # Full VFS caching is what makes seeking work: the backend answers range
+        # requests, but rclone will not treat it as streamable on its own, so
+        # chunks are fetched into the cache on demand and capped by size.
         rclone --config /tmp/rclone.conf mount torbox: /torbox \
           --read-only \
           --allow-other \
+          --allow-non-empty \
           --uid 1000 --gid 1000 --umask 002 \
-          --vfs-cache-mode off \
+          --vfs-cache-mode full \
+          --cache-dir /cache/vfs \
+          --vfs-cache-max-size 15G \
+          --vfs-cache-max-age 72h \
+          --vfs-read-chunk-size 8M \
+          --vfs-read-chunk-size-limit 128M \
+          --vfs-read-ahead 32M \
           --dir-cache-time 10m \
           --poll-interval 0 \
-          --vfs-read-chunk-size 32M \
-          --vfs-read-chunk-size-limit off \
-          --buffer-size 32M \
           --log-level INFO &
         mount_pid=$$!
         tries=0
