@@ -1,0 +1,112 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: pasithea-torbox-webdav_web_1
+      APP_PORT: 8080
+      # Umbrel auth stays in front: the page is an rclone file browser over the
+      # user's own TorBox account, which is not something to expose to the LAN.
+
+  web:
+    # rclone is the whole app. A pinned release tag plus digest, as the store
+    # linter requires; 1.71.2 publishes linux/amd64 and linux/arm64.
+    image: rclone/rclone:1.71.2@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51
+    restart: on-failure
+    # FUSE in a container needs the fuse device and SYS_ADMIN; without
+    # /etc/fuse.conf's user_allow_other the mount is root-only, and Silo and
+    # the *arr apps run as uid 1000. apparmor=unconfined is what lets the
+    # container call mount(2) at all on umbrelOS.
+    devices:
+      - /dev/fuse
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+    # Credentials come from this app's Umbrel settings (the two environment
+    # entries below, filled in from umbrel-app.yml) or, failing that, from
+    # /config/torbox-webdav-credentials in the app's data folder. They never
+    # appear in this file, which is public.
+    environment:
+      - TORBOX_WEBDAV_USERNAME=${TORBOX_WEBDAV_USERNAME:-}
+      - TORBOX_WEBDAV_PASSWORD=${TORBOX_WEBDAV_PASSWORD:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        user="$${TORBOX_WEBDAV_USERNAME:-}"
+        pass="$${TORBOX_WEBDAV_PASSWORD:-}"
+        creds=/config/torbox-webdav-credentials
+        if [ -r "$$creds" ]; then
+          [ -n "$$user" ] || user=$$(sed -n 1p "$$creds" | tr -d '\r')
+          [ -n "$$pass" ] || pass=$$(sed -n 2p "$$creds" | tr -d '\r')
+        fi
+        if [ -z "$$user" ] || [ -z "$$pass" ]; then
+          echo 'torbox-webdav: no TorBox credentials yet.' >&2
+          echo "torbox-webdav: put the account email and password in this app's Umbrel settings, or write them to $$creds (one per line), then restart the app." >&2
+          while :; do sleep 3600; done
+        fi
+        mkdir -p /torbox
+        # allow_other is what lets uid 1000 (Silo, Sonarr, Radarr) traverse the
+        # mount; rclone runs as root here.
+        grep -qx user_allow_other /etc/fuse.conf 2>/dev/null || echo user_allow_other >> /etc/fuse.conf
+        # rclone wants an obscured password even in a config file. Building the
+        # config at start keeps the credential out of the image and out of the
+        # store repository.
+        obscured=$$(rclone obscure "$$pass")
+        cat > /tmp/rclone.conf <<EOF
+        [torbox]
+        type = webdav
+        url = https://webdav.torbox.app/
+        vendor = other
+        user = $$user
+        pass = $$obscured
+        EOF
+        chmod 600 /tmp/rclone.conf
+        # Read-only: TorBox is the source of truth, nothing here writes back.
+        # --vfs-cache-mode off streams with range requests instead of filling
+        # the server's disk with copies of everything watched.
+        rclone --config /tmp/rclone.conf mount torbox: /torbox \
+          --read-only \
+          --allow-other \
+          --uid 1000 --gid 1000 --umask 002 \
+          --vfs-cache-mode off \
+          --dir-cache-time 10m \
+          --poll-interval 0 \
+          --vfs-read-chunk-size 32M \
+          --vfs-read-chunk-size-limit off \
+          --buffer-size 32M \
+          --log-level INFO &
+        mount_pid=$$!
+        tries=0
+        while ! grep -qs ' /torbox ' /proc/mounts; do
+          tries=$$((tries + 1))
+          if [ "$$tries" -ge 60 ] || ! kill -0 "$$mount_pid" 2>/dev/null; then
+            echo 'torbox-webdav: the WebDAV mount did not come up; see the log above' >&2
+            exit 1
+          fi
+          sleep 2
+        done
+        echo "torbox-webdav: mounted, $$(ls -1 /torbox | wc -l) top-level entries"
+        # A read-only file browser over the same mount, so the app has a page
+        # and a visible health signal: if this answers, the mount is alive.
+        rclone serve http /torbox --addr :8080 --read-only --log-level INFO &
+        serve_pid=$$!
+        while :; do
+          kill -0 "$$mount_pid" 2>/dev/null || { echo 'torbox-webdav: mount exited' >&2; exit 1; }
+          kill -0 "$$serve_pid" 2>/dev/null || { echo 'torbox-webdav: file browser exited' >&2; exit 1; }
+          sleep 15
+        done
+    volumes:
+      # The app's own data, for the optional credentials file.
+      - ${APP_DATA_DIR}/data:/config
+      # rshared, so the FUSE mount inside this container is published back to
+      # this host folder. It deliberately lives in Umbrel's Home folder and not
+      # inside Downloads: the Downloads folder is a per-app setting in umbrelOS
+      # (this device has it on an external drive), so a fixed path under it
+      # would land wherever Downloads happens to be mounted rather than in a
+      # folder every app can be pointed at. /Home/TorBox shows up in the
+      # umbrelOS file browser and in every app's folder picker, and a media app
+      # reaches it either by picking it or with a custom mount (host path
+      # /Home/TorBox) at a container path of its choosing.
+      - ${UMBREL_ROOT}/home/TorBox:/torbox:rshared

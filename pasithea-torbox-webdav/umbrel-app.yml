@@ -1,0 +1,87 @@
+manifestVersion: 1.1
+id: pasithea-torbox-webdav
+storage:
+  dataRoot: data
+category: media
+name: TorBox WebDAV
+version: "0.1.0"
+tagline: Mount your TorBox cloud files as a folder the media apps can read
+description: >-
+  TorBox WebDAV mounts your TorBox account's WebDAV endpoint
+  (webdav.torbox.app) as a normal folder inside Umbrel's Home folder, at
+  ~/TorBox. Everything TorBox holds — every torrent you have added, finished or
+  not — appears there, read-only, without downloading a byte until something
+  asks for it.
+
+
+  That is the point: your TorBox library becomes a folder. Silo can add it as
+  its own library, and Radarr, Sonarr or Tdarr can read it like any other
+  folder on the server. Nothing is copied to this Umbrel to make that work and
+  nothing is stored, because rclone reads the files over HTTP range requests as
+  they are played.
+
+
+  🛠️ SETUP INSTRUCTIONS
+
+
+  1. Open this app's Settings in Umbrel and fill in TorBox WebDAV Username
+  (your TorBox account email) and TorBox WebDAV Password (your TorBox
+  password). Restart the app from the Umbrel home screen.
+
+
+  Prefer a terminal? Write the same two values, one per line, to
+  ~/umbrel/app-data/pasithea-torbox-webdav/data/torbox-webdav-credentials and
+  restart the app. The file is read only when the settings above are empty.
+
+
+  2. Restart the app that has to read the folder — Silo, Radarr, Sonarr, Tdarr.
+  An app's bind mount is a snapshot of the folder at the moment it started, so
+  a mount created after it started is invisible to it until it restarts.
+
+
+  3. Give that app the folder. In Umbrel, open the app's Settings and add a
+  custom mount from /Home/TorBox to /torbox (read-only), then restart it. In
+  Silo, add a library with the folder /torbox. Pick Movies or Series to taste;
+  TorBox mixes both in one folder, so a Mixed library is the honest choice
+  unless you keep separate TorBox accounts for each.
+
+
+  Opening this app shows a read-only file browser over the same mount, which is
+  also the quickest way to confirm the credentials and the mount are healthy.
+
+
+  Things worth knowing: TorBox WebDAV is read-only from here, so nothing in
+  Silo can delete or rename your cloud files. Throughput is TorBox's, around
+  6 MB/s per stream on a free account, which is why playback is direct play
+  rather than something to transcode from. And the folder is a FUSE mount, so
+  media apps see it as a filesystem that is slow to list: Silo's first scan of
+  2,500 TorBox folders takes a while, and library "realtime monitoring" cannot
+  see changes on it — use a manual scan when TorBox gains files.
+developer: Pasithea0
+website: https://torbox.app
+dependencies: []
+repo: https://github.com/Pasithea0/umbrel-community-app-store
+support: https://github.com/Pasithea0/umbrel-community-app-store/issues
+port: 8280
+gallery: []
+path: ""
+icon: https://raw.githubusercontent.com/devblaze/torbox-client/main/icons/torbox-client.png
+releaseNotes: >-
+  First release: mounts webdav.torbox.app read-only at ~/Downloads/TorBox so
+  Silo and the *arr apps can read TorBox as a folder, and serves a read-only
+  file browser over the same mount.
+permissions:
+  - STORAGE_DOWNLOADS
+environment:
+  - name: TORBOX_WEBDAV_USERNAME
+    services:
+      - web
+    default: ""
+    note: Your TorBox account email. Set it here or in the credentials file, then restart the app.
+  - name: TORBOX_WEBDAV_PASSWORD
+    services:
+      - web
+    default: ""
+    note: Your TorBox password. Stored by umbrelOS with the app's settings, never in this repository.
+submitter: Pasithea0
+submission: https://github.com/Pasithea0/umbrel-community-app-store
