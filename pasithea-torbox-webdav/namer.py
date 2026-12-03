@@ -453,11 +453,37 @@ def target_for(path: str) -> str:
     return f"{TARGET_PREFIX}/{os.path.relpath(path, SOURCE)}"
 
 
-def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) -> tuple[int, int, int]:
-    staging = f"{CLEAN}.build"
-    shutil.rmtree(staging, ignore_errors=True)
-    os.makedirs(staging, exist_ok=True)
+def prune(keep: set[str]) -> int:
+    """Remove links this pass did not produce, so the tree follows TorBox.
+
+    Walks the clean tree only — never the mount — because a stat through the
+    mount costs a round trip and a deletion does not need one.
+    """
+    removed = 0
+    for root, dirs, files in os.walk(CLEAN, topdown=False, followlinks=False):
+        for name in files:
+            path = os.path.join(root, name)
+            if os.path.islink(path) and path not in keep:
+                try:
+                    os.unlink(path)
+                    removed += 1
+                except OSError:
+                    pass
+        if root != CLEAN:
+            try:
+                os.rmdir(root)
+            except OSError:
+                pass
+    return removed
+
+
+def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) -> tuple[int, int, int, int]:
+    # /clean is a bind mount of a host folder, so it can neither be renamed over
+    # nor replaced; the tree is written in place and stale links are pruned at
+    # the end.
+    os.makedirs(CLEAN, exist_ok=True)
     movies = episodes = subtitles = 0
+    expected: set[str] = set()
 
     for candidate in winners.values():
         quality = quality_string(candidate["quality"])
@@ -469,7 +495,7 @@ def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) 
         if candidate["kind"] == "movie":
             folder = safe_name(f"{candidate['title']}{year}{tmdb}")
             filename = safe_name(f"{candidate['title']}{year}{tmdb} {quality}{group}{extension}")
-            destination_dir = os.path.join(staging, "Movies", folder)
+            destination_dir = os.path.join(CLEAN, "Movies", folder)
             movies += 1
         else:
             show = safe_name(f"{candidate['title']}{year}{tmdb}")
@@ -481,14 +507,14 @@ def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) 
                 stamp += f"-E{candidate['episode_end']:02d}"
             middle = f" - {episode_title}" if episode_title else ""
             filename = safe_name(f"{candidate['title']} - {stamp}{middle}{extension}")
-            destination_dir = os.path.join(staging, "Series", show, f"Season {candidate['season']:02d}")
+            destination_dir = os.path.join(CLEAN, "Series", show, f"Season {candidate['season']:02d}")
             episodes += 1
 
         os.makedirs(destination_dir, exist_ok=True)
         destination = os.path.join(destination_dir, filename)
-        if os.path.lexists(destination):
-            continue
-        os.symlink(target_for(candidate["path"]), destination)
+        expected.add(destination)
+        if not os.path.lexists(destination):
+            os.symlink(target_for(candidate["path"]), destination)
 
         stem = os.path.splitext(destination)[0]
         origin = os.path.dirname(candidate["path"])
@@ -498,6 +524,7 @@ def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) 
             if entry_ext.lower() not in SUBTITLE_EXT or not entry_stem.startswith(origin_stem):
                 continue
             link = f"{stem}{entry[len(origin_stem):]}"
+            expected.add(link)
             if os.path.lexists(link):
                 continue
             try:
@@ -506,9 +533,8 @@ def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) 
             except OSError:
                 pass
 
-    shutil.rmtree(CLEAN, ignore_errors=True)
-    os.rename(staging, CLEAN)
-    return movies, episodes, subtitles
+    removed = prune(expected)
+    return movies, episodes, subtitles, removed
 
 
 def build_once() -> bool:
@@ -533,10 +559,11 @@ def build_once() -> bool:
             identity(candidate)
         log(f"tmdb resolved {sum(1 for c in candidates if c.get('tmdb'))} of {len(candidates)} files")
     winners = winners_of(candidates)
-    movies, episodes, subtitles = write_tree(winners, directory_files)
+    movies, episodes, subtitles, removed = write_tree(winners, directory_files)
     log(
         f"built {CLEAN}: {movies} movies, {episodes} episodes, {subtitles} subtitles, "
-        f"{len(candidates) - len(winners)} duplicates dropped, {time.time() - started:.0f}s"
+        f"{len(candidates) - len(winners)} duplicates dropped, {removed} stale links removed, "
+        f"{time.time() - started:.0f}s"
     )
     TMDB.save()
     return True
