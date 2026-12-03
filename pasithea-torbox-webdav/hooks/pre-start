@@ -1,0 +1,24 @@
+#!/bin/sh
+# Runs as root before docker compose starts the app.
+#
+# A FUSE mount that outlived its rclone process leaves a dead endpoint behind.
+# Docker cannot even bind the folder then ("invalid mount config for type
+# bind: stat ...: transport endpoint is not connected"), so the app can never
+# start again until something unmounts it. Clear it here, and make sure the
+# mount point exists for the first run.
+set -u
+
+MOUNT="${UMBREL_ROOT:-/home/umbrel/umbrel}/home/TorBox"
+
+if grep -qs "[[:space:]]${MOUNT}[[:space:]]" /proc/self/mountinfo; then
+  if ! ls "${MOUNT}" >/dev/null 2>&1; then
+    echo "torbox-webdav: clearing dead FUSE mount at ${MOUNT}"
+    umount -l "${MOUNT}" 2>/dev/null || umount -f "${MOUNT}" 2>/dev/null || true
+  fi
+fi
+
+if [ ! -d "${MOUNT}" ]; then
+  mkdir -p "${MOUNT}" 2>/dev/null || true
+fi
+
+exit 0

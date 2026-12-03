@@ -13,6 +13,10 @@ services:
     # linter requires; 1.71.2 publishes linux/amd64 and linux/arm64.
     image: rclone/rclone:1.71.2@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51
     restart: on-failure
+    # rclone unmounts cleanly when it gets SIGTERM; the entrypoint forwards it,
+    # and this grace period is what gives it time to (docker's 10s default cuts
+    # a slow unmount short and leaves a dead endpoint behind).
+    stop_grace_period: 45s
     # FUSE in a container needs the fuse device and SYS_ADMIN; without
     # /etc/fuse.conf's user_allow_other the mount is root-only, and Silo and
     # the *arr apps run as uid 1000. apparmor=unconfined is what lets the
@@ -71,6 +75,9 @@ services:
         # Kept on one line on purpose: umbrelOS re-emits this file through a YAML
         # dumper, which breaks shell backslash continuations.
         rclone --config /tmp/rclone.conf mount torbox: /torbox --read-only --allow-other --allow-non-empty --uid 1000 --gid 1000 --umask 002 --vfs-cache-mode full --cache-dir /cache/vfs --vfs-cache-max-size 15G --vfs-cache-max-age 72h --vfs-read-chunk-size 8M --vfs-read-chunk-size-limit 128M --vfs-read-ahead 32M --dir-cache-time 10m --poll-interval 0 --log-level INFO &
+        # Forward docker's stop signal to rclone so it unmounts instead of
+        # leaving a dead FUSE endpoint that blocks the next start.
+        trap 'kill -TERM "$$mount_pid" "$$serve_pid" 2>/dev/null; wait; exit 0' TERM INT
         mount_pid=$$!
         tries=0
         while ! grep -qs ' /torbox ' /proc/mounts; do
@@ -89,7 +96,7 @@ services:
         while :; do
           kill -0 "$$mount_pid" 2>/dev/null || { echo 'torbox-webdav: mount exited' >&2; exit 1; }
           kill -0 "$$serve_pid" 2>/dev/null || { echo 'torbox-webdav: file browser exited' >&2; exit 1; }
-          sleep 15
+          sleep 2
         done
     # The namer only starts once the mount is up: its /src bind is a snapshot,
     # so a mount created after it started would be invisible to it.
