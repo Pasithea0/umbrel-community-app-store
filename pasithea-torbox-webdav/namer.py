@@ -399,6 +399,9 @@ def title_tokens(text: str) -> frozenset:
     land on comparable word sets.
     """
     text = text.lower()
+    # Scrapers drop apostrophes ("Schitts Creek"), TMDB keeps them; folding
+    # them here is what lets the two sides of a comparison agree.
+    text = re.sub(r"['\u2019`]", "", text)
     text = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", text)
     text = re.sub(r"\b(?:19|20)\d{2}\b", " ", text)
     text = re.sub(r"[^a-z0-9]+", " ", text)
