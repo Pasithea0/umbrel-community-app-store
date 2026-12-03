@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: media
 name: TorBox WebDAV
-version: "0.1.2"
+version: "0.2.0"
 tagline: Mount your TorBox cloud files as a folder the media apps can read
 description: >-
   TorBox WebDAV mounts your TorBox account's WebDAV endpoint
@@ -39,15 +39,26 @@ description: >-
   a mount created after it started is invisible to it until it restarts.
 
 
-  3. Give that app the folder. In Umbrel, open the app's Settings and add a
-  custom mount from /Home/TorBox to /torbox (read-only), then restart it. In
-  Silo, add a library with the folder /torbox. Pick Movies or Series to taste;
-  TorBox mixes both in one folder, so a Mixed library is the honest choice
-  unless you keep separate TorBox accounts for each.
+  3. Give that app the clean tree, not the raw mount. The app also writes
+  ~/TorBoxClean: the same files, one symlink each, named the way media servers
+  expect and with duplicates dropped. In Umbrel, open the app's Settings and
+  add a custom mount from /Home/TorBoxClean to /clean (read-only), then restart
+  it. The raw mount (/Home/TorBox at /torbox) is what the clean tree points
+  into, so mount both: the links resolve through /torbox.
 
 
   Opening this app shows a read-only file browser over the same mount, which is
   also the quickest way to confirm the credentials and the mount are healthy.
+
+
+  The clean tree follows the Plex/TRaSH convention — for a film
+  `Dune Part Two (2024) {tmdb-693134} [WEB-DL-2160p][DV HDR][DDP 5.1][ENG][HEVC 10bit]-NTb.mkv`,
+  for an episode `Silo - S03E01 - The Drive.mkv` inside `Silo (2023)/Season 03`.
+  It is rebuilt every 6 hours; TorBox itself is never modified, since the tree
+  holds symlinks only. Give the namer a TMDB API key in this app's settings
+  (https://www.themoviedb.org/settings/api) and it also resolves canonical
+  titles, years, tmdb ids and real episode titles; without one the names are
+  still cleaned and de-duplicated, just with less detail.
 
 
   Things worth knowing: TorBox WebDAV is read-only from here, so nothing in
@@ -67,9 +78,10 @@ gallery: []
 path: ""
 icon: https://raw.githubusercontent.com/devblaze/torbox-client/main/icons/torbox-client.png
 releaseNotes: >-
-  First release: mounts webdav.torbox.app read-only at ~/Downloads/TorBox so
-  Silo and the *arr apps can read TorBox as a folder, and serves a read-only
-  file browser over the same mount.
+  Adds the naming layer: the app now writes ~/TorBoxClean, a de-duplicated tree
+  of symlinks named Plex/TRaSH-style, so Silo indexes real titles instead of
+  duplicate scene folders. Optional TMDB key for canonical titles, years and
+  episode names.
 permissions:
   - STORAGE_DOWNLOADS
 environment:
@@ -83,5 +95,10 @@ environment:
       - web
     default: ""
     note: Your TorBox password. Stored by umbrelOS with the app's settings, never in this repository.
+  - name: TORBOX_TMDB_API_KEY
+    services:
+      - namer
+    default: ""
+    note: Optional TMDB API key. Adds canonical titles, years, tmdb ids and real episode titles to the clean tree.
 submitter: Pasithea0
 submission: https://github.com/Pasithea0/umbrel-community-app-store

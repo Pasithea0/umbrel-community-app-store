@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""Present a TorBox WebDAV mount as a clean, de-duplicated library.
+
+The mount is read-only and its names are scene release names: duplicated
+releases of the same film, the same episode in three languages, folders Silo's
+matcher cannot turn into titles. This script never touches TorBox. It walks the
+mount and writes a second tree of *symlinks* whose names follow the Plex/TRaSH
+convention, keeping one release per film and per episode:
+
+    /clean/Movies/Dune Part Two (2024) {tmdb-693134}/
+        Dune Part Two (2024) {tmdb-693134} [WEB-DL-2160p][DV HDR][DDP 5.1][ENG][HEVC 10bit]-NTb.mkv
+    /clean/Series/Silo (2023) {tmdb-125988}/Season 03/
+        Silo - S03E01 - The Drive.mkv
+
+Silo follows symlinks: the link name is what it parses, the target is what it
+reads. So the library looks clean while nothing is copied, renamed or deleted.
+
+Environment:
+    TORBOX_SOURCE        mount to read            (default /src)
+    TORBOX_CLEAN         tree to write            (default /clean)
+    TORBOX_TARGET_PREFIX path the consumer sees   (default /torbox)
+    TORBOX_TMDB_API_KEY  optional; adds {tmdb-id} and real episode titles
+    TORBOX_REBUILD_HOURS rebuild interval         (default 6, 0 = once)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+
+SOURCE = os.environ.get("TORBOX_SOURCE", "/src")
+CLEAN = os.environ.get("TORBOX_CLEAN", "/clean")
+TARGET_PREFIX = os.environ.get("TORBOX_TARGET_PREFIX", "/torbox").rstrip("/")
+TMDB_KEY = os.environ.get("TORBOX_TMDB_API_KEY", "").strip()
+REBUILD_HOURS = float(os.environ.get("TORBOX_REBUILD_HOURS", "6") or 6)
+
+VIDEO_EXT = {
+    ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".ts", ".m2ts", ".webm",
+    ".wmv", ".flv", ".mpg", ".mpeg", ".m2v", ".ogv", ".divx", ".vob",
+}
+SUBTITLE_EXT = {".srt", ".ass", ".ssa", ".vtt", ".sub"}
+
+SKIP_DIR_NAMES = {"sample", "samples", "extras", "featurettes", "trailers", "subs", "sub", "subtitles"}
+
+# Two-letter/word language tags. Only tokens from the *technical* tail of a name
+# are considered, so a title word like "fin" cannot be mistaken for Finnish.
+LANG_TOKENS = {
+    "eng": "ENG", "english": "ENG", "ita": "ITA", "italian": "ITA",
+    "fre": "FRE", "fra": "FRE", "french": "FRE", "truefrench": "FRE", "vostfr": "VOSTFR",
+    "ger": "GER", "deu": "GER", "german": "GER",
+    "spa": "SPA", "esp": "SPA", "spanish": "SPA", "latino": "LAT", "castellano": "SPA",
+    "rus": "RUS", "russian": "RUS", "jpn": "JPN", "japanese": "JPN",
+    "kor": "KOR", "korean": "KOR", "chi": "CHI", "zho": "CHI", "chinese": "CHI",
+    "hindi": "HIN", "tamil": "TAM", "telugu": "TEL", "pol": "POL", "dut": "DUT", "nld": "DUT",
+    "swe": "SWE", "nor": "NOR", "dan": "DAN", "fin": "FIN", "por": "POR", "pob": "POR",
+    "hun": "HUN", "cze": "CZE", "tur": "TUR", "ara": "ARA", "ukr": "UKR",
+    "multi": "MULTi", "dual": "DUAL",
+}
+
+RESOLUTION_RE = re.compile(r"(?i)\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd)\b")
+SOURCE_RE = re.compile(
+    r"(?i)\b(remux|bluray|blu-ray|bdrip|brrip|web-dl|webdl|webrip|hdtv|pdtv|dvdrip|dvd|hdrip|amzn|nf|dsnp|atvp|hmax|pmtp|max)\b"
+)
+CODEC_RE = re.compile(r"(?i)\b(x265|h\.?265|hevc|x264|h\.?264|avc|av1|xvid|divx|vp9|mpeg2)\b")
+BITDEPTH_RE = re.compile(r"(?i)\b(10|8|12)[ .]?bit\b")
+HDR_RE = re.compile(r"(?i)\b(dv|dovi|dolby[ .]?vision|hdr10\+|hdr10|hdr|hlg)\b")
+AUDIO_RE = re.compile(
+    r"(?i)\b(ddp|dd\+|eac3|dd|ac3|aac|dts[- .]?hd[- .]?ma|dts[- .]?hd|dts[- .]?x|dts|truehd|atmos|flac|opus|mp3|lpcm|pcm)\b"
+)
+CHANNELS_RE = re.compile(r"(?i)(?:^|[ ._-])([1-9])[ .]?([01])(?:$|[ ._-])")
+EDITION_RE = re.compile(r"(?i)\b(remastered|director'?s[ .]cut|extended|unrated|uncut|theatrical|imax|special[ .]edition|ultimate[ .]edition)\b")
+
+SEASON_EP_RE = re.compile(r"(?i)\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?-?E?(\d{1,3}))?\b")
+SEASON_ONLY_RE = re.compile(r"(?i)\bS(?:eason)?[ ._-]?(\d{1,2})(?![ ._-]?E\d)")
+X_EP_RE = re.compile(r"(?i)\b(\d{1,2})x(\d{1,3})\b")
+EP_ONLY_RE = re.compile(r"(?i)(?:^|[ ._-])(?:E|EP|Episode)[ ._-]?(\d{1,3})(?:$|[ ._-])")
+BARE_EP_RE = re.compile(r"^(\d{1,3})$")
+YEAR_RE = re.compile(r"(?:^|[\s(\[._-])((?:19|20)\d{2})(?:[\s)\]_.-]|$)")
+SITE_PREFIX_RE = re.compile(
+    r"(?i)^\s*(?:www\.[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,6}|[a-z0-9-]+\.(?:org|com|net|tv|cc|xyz|to|info|me))\s*(?:[-–|]\s*)?"
+)
+GROUP_BRACKET_RE = re.compile(r"\[([A-Za-z0-9@._-]{2,20})\]$")
+GROUP_DASH_RE = re.compile(r"-([A-Za-z0-9@]{2,20})$")
+
+
+def log(message: str) -> None:
+    print(f"namer: {message}", flush=True)
+
+
+def normalize(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text)
+    text = text.replace("_", " ").replace(".", " ")
+    text = re.sub(r"[\[\]{}]", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def safe_name(text: str, limit: int = 120) -> str:
+    text = re.sub(r'[\\/:*?"<>|]', " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:limit].strip(" .-")
+
+
+def split_release(raw: str) -> dict:
+    """Split a release name into title/year/season/episode plus the technical tail."""
+    text = SITE_PREFIX_RE.sub("", raw)
+    text = normalize(text)
+
+    season = episode = episode_end = None
+    cut = len(text)
+
+    match = SEASON_EP_RE.search(text) or X_EP_RE.search(text)
+    if match:
+        season = int(match.group(1))
+        episode = int(match.group(2))
+        if match.re.groups >= 3 and match.group(3):
+            episode_end = int(match.group(3))
+        cut = min(cut, match.start())
+    else:
+        match = SEASON_ONLY_RE.search(text)
+        if match:
+            season = int(match.group(1))
+            cut = min(cut, match.start())
+
+    year = None
+    year_match = YEAR_RE.search(text[:cut] if cut < len(text) else text)
+    if year_match:
+        year = int(year_match.group(1))
+        cut = min(cut, year_match.start())
+
+    head = text[:cut]
+    tail = text[cut:]
+    title = re.sub(r"\s+", " ", re.sub(r"(?i)\b(tmdb|imdb|tvdb)[-=]\w+\b", " ", head)).strip(" -–|")
+
+    return {
+        "title": title,
+        "year": year,
+        "season": season,
+        "episode": episode,
+        "episode_end": episode_end,
+        "tail": tail,
+    }
+
+
+def quality_of(tail: str, name: str) -> dict:
+    def first(pattern: re.Pattern, text: str) -> str:
+        hit = pattern.search(text)
+        return hit.group(1) if hit else ""
+
+    tokens = re.findall(r"[A-Za-z0-9+]+", tail.lower())
+    langs: list[str] = []
+    for token in tokens:
+        mapped = LANG_TOKENS.get(token)
+        if mapped and mapped not in langs:
+            langs.append(mapped)
+    audio = first(AUDIO_RE, tail).upper()
+    channels = ""
+    channels_match = CHANNELS_RE.search(tail)
+    if channels_match:
+        channels = f"{channels_match.group(1)}.{channels_match.group(2)}"
+    source = first(SOURCE_RE, tail).upper().replace("WEBDL", "WEB-DL")
+    return {
+        "resolution": first(RESOLUTION_RE, tail).lower(),
+        "source": source,
+        "codec": first(CODEC_RE, tail).upper(),
+        "bitdepth": first(BITDEPTH_RE, tail),
+        "hdr": first(HDR_RE, tail).upper(),
+        "audio": audio,
+        "channels": channels,
+        "edition": first(EDITION_RE, tail).title(),
+        "langs": langs,
+        "group": release_group(name),
+    }
+
+
+def release_group(name: str) -> str:
+    stem = os.path.splitext(name)[0]
+    hit = GROUP_BRACKET_RE.search(stem)
+    if hit:
+        return hit.group(1)
+    hit = GROUP_DASH_RE.search(stem)
+    if hit:
+        candidate = hit.group(1)
+        # A codec/quality token after a dash is not a group (DTS-HD, WEB-DL).
+        if not re.fullmatch(r"(?i)(hd|ma|dl|x265|x264|265|264|hevc|av1|atmos)", candidate):
+            return candidate
+    return ""
+
+
+def quality_string(q: dict) -> str:
+    parts = []
+    src_res = "-".join(p for p in (q["source"], q["resolution"]) if p)
+    if src_res:
+        parts.append(f"[{src_res}]")
+    if q["hdr"]:
+        parts.append(f"[{q['hdr']}]")
+    audio = " ".join(p for p in (q["audio"], q["channels"]) if p)
+    if audio:
+        parts.append(f"[{audio}]")
+    primary = [lang for lang in q["langs"] if lang in {"ENG", "MULTi", "DUAL"}]
+    if primary:
+        parts.append(f"[{primary[0]}]")
+    elif q["langs"]:
+        parts.append(f"[{q['langs'][0]}]")
+    codec = " ".join(p for p in (q["codec"], f"{q['bitdepth']}bit" if q["bitdepth"] else "") if p)
+    if codec:
+        parts.append(f"[{codec}]")
+    return "".join(parts)
+
+
+class Tmdb:
+    """Cached TMDB client. Any failure degrades to naming without TMDB."""
+
+    def __init__(self) -> None:
+        self.available = bool(TMDB_KEY)
+        self.cache_path = os.environ.get("TORBOX_TMDB_CACHE", "/config/tmdb-cache.json")
+        try:
+            with open(self.cache_path, "r", encoding="utf-8") as handle:
+                self.cache: dict = json.load(handle)
+        except Exception:
+            self.cache = {"search": {}, "season": {}}
+        self.cache.setdefault("search", {})
+        self.cache.setdefault("season", {})
+        self.dirty = False
+
+    def save(self) -> None:
+        if not self.available or not self.dirty:
+            return
+        try:
+            with open(self.cache_path, "w", encoding="utf-8") as handle:
+                json.dump(self.cache, handle)
+        except Exception as err:
+            log(f"tmdb cache write failed: {err}")
+
+    def get(self, path: str, **params) -> dict | None:
+        if not self.available:
+            return None
+        params["api_key"] = TMDB_KEY
+        url = f"https://api.themoviedb.org/3{path}?{urllib.parse.urlencode(params)}"
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(url, timeout=20) as response:
+                    payload = json.load(response)
+                    return payload if isinstance(payload, dict) else None
+            except urllib.error.HTTPError as err:
+                if err.code == 429:
+                    time.sleep(2 + attempt * 2)
+                    continue
+                if err.code != 404:
+                    log(f"tmdb {path}: HTTP {err.code}")
+                return None
+            except Exception as err:
+                log(f"tmdb {path}: {err}")
+                return None
+        return None
+
+    def search(self, title: str, year: int | None, kind: str) -> dict | None:
+        key = f"{kind}|{title.lower()}|{year or ''}"
+        if key in self.cache["search"]:
+            return self.cache["search"][key] or None
+        endpoint = "/search/movie" if kind == "movie" else "/search/tv"
+        params: dict[str, object] = {"query": title}
+        if year:
+            params["year" if kind == "movie" else "first_air_date_year"] = year
+        payload = self.get(endpoint, **params)
+        hit = None
+        results = (payload or {}).get("results") or []
+        if results:
+            best = results[0]
+            hit = {
+                "id": best.get("id"),
+                "title": best.get("title") or best.get("name"),
+                "date": best.get("release_date") or best.get("first_air_date") or "",
+            }
+        self.cache["search"][key] = hit
+        self.dirty = True
+        return hit
+
+    def episode_title(self, show_id: int, season: int, episode: int) -> str:
+        key = f"{show_id}|{season}"
+        if key not in self.cache["season"]:
+            payload = self.get(f"/tv/{show_id}/season/{season}")
+            episodes = {}
+            for entry in (payload or {}).get("episodes") or []:
+                number = entry.get("episode_number")
+                if isinstance(number, int):
+                    episodes[str(number)] = entry.get("name") or ""
+            self.cache["season"][key] = episodes
+            self.dirty = True
+        return (self.cache["season"].get(key) or {}).get(str(episode), "")
+
+
+TMDB = Tmdb()
+
+
+def collect() -> list[dict]:
+    """One candidate per playable file, named from its own release name."""
+    candidates: list[dict] = []
+    files_seen = 0
+    for root, dirs, files in os.walk(SOURCE, followlinks=False):
+        relative = os.path.relpath(root, SOURCE)
+        depth = 0 if relative == "." else relative.count(os.sep) + 1
+        if depth > 3:
+            dirs[:] = []
+            continue
+        dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIR_NAMES and not d.startswith(".")]
+        folder = os.path.basename(root) if root != SOURCE else ""
+        folder_parts = split_release(folder) if folder else None
+
+        for name in files:
+            stem, extension = os.path.splitext(name)
+            if extension.lower() not in VIDEO_EXT:
+                continue
+            if re.search(r"(?i)\b(sample|trailer)\b", stem):
+                continue
+            path = os.path.join(root, name)
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                continue
+            if size < 50 * 1024 * 1024:
+                continue
+            files_seen += 1
+
+            own = split_release(stem)
+            info = dict(own)
+            # Inherit what the file name leaves out from the release folder.
+            if folder_parts:
+                if not info["season"] and folder_parts["season"]:
+                    info["season"] = folder_parts["season"]
+                    info["tail"] = f"{info['tail']} {folder_parts['tail']}"
+                if not info["episode"]:
+                    bare = BARE_EP_RE.match(stem.strip()) or EP_ONLY_RE.search(stem)
+                    if bare:
+                        info["episode"] = int(bare.group(1))
+                if folder_parts["episode"] and not info["episode"]:
+                    info["episode"] = folder_parts["episode"]
+                if (not info["title"] or len(info["title"]) < 2) or folder_parts["episode"]:
+                    info["title"] = folder_parts["title"]
+                    info["year"] = info["year"] or folder_parts["year"]
+            # A file name that is just the episode title keeps the folder's title.
+            if folder_parts and folder_parts["season"] and not folder_parts["episode"]:
+                info["title"] = folder_parts["title"]
+                info["year"] = info["year"] or folder_parts["year"]
+
+            if not info["title"] or len(info["title"]) < 2:
+                continue
+            info["kind"] = "episode" if info["season"] and info["episode"] else "movie"
+            info["quality"] = quality_of(info["tail"], name)
+            info.update({"path": path, "size": size, "name": name})
+            candidates.append(info)
+
+    log(f"walked {files_seen} video files, {len(candidates)} usable")
+    return candidates
+
+
+def identity(candidate: dict) -> None:
+    hit = TMDB.search(candidate["title"], candidate["year"], candidate["kind"])
+    if not hit:
+        return
+    if hit.get("id"):
+        candidate["tmdb"] = hit["id"]
+    if hit.get("title"):
+        candidate["title"] = hit["title"]
+    date = str(hit.get("date") or "")
+    if not candidate.get("year") and len(date) >= 4 and date[:4].isdigit():
+        candidate["year"] = int(date[:4])
+
+
+def score(candidate: dict) -> float:
+    resolution = {"2160p": 4, "4k": 4, "uhd": 4, "1080p": 3, "1080i": 2, "720p": 2, "576p": 1, "480p": 0}.get(
+        candidate["quality"]["resolution"], 1
+    )
+    modern_codec = 1 if candidate["quality"]["codec"] in {"X265", "HEVC", "H.265", "AV1"} else 0
+    english = 1 if {"ENG", "MULTi", "DUAL"} & set(candidate["quality"]["langs"]) else 0
+    return resolution * 1000 + english * 250 + modern_codec * 100 + min(candidate["size"] / 1024 ** 3, 99) * 0.5
+
+
+def winners_of(candidates: list[dict]) -> dict[str, dict]:
+    groups: dict[str, list[dict]] = {}
+    for candidate in candidates:
+        ident = candidate.get("tmdb") or re.sub(r"[^a-z0-9]+", "", candidate["title"].lower())
+        if candidate["kind"] == "movie":
+            key = f"movie|{ident}|{candidate['year'] or ''}"
+        else:
+            key = f"episode|{ident}|{candidate['season']}|{candidate['episode']}"
+        groups.setdefault(key, []).append(candidate)
+    winners = {}
+    for key, options in groups.items():
+        options.sort(key=score, reverse=True)
+        winners[key] = options[0]
+    return winners
+
+
+def target_for(path: str) -> str:
+    return f"{TARGET_PREFIX}/{os.path.relpath(path, SOURCE)}"
+
+
+def sibling_subtitles(origin: str, stem: str) -> list[str]:
+    try:
+        entries = os.listdir(origin)
+    except OSError:
+        return []
+    return [
+        os.path.join(origin, entry)
+        for entry in entries
+        if os.path.splitext(entry)[1].lower() in SUBTITLE_EXT and os.path.splitext(entry)[0].startswith(stem)
+    ]
+
+
+def write_tree(winners: dict[str, dict]) -> tuple[int, int, int]:
+    staging = f"{CLEAN}.build"
+    shutil.rmtree(staging, ignore_errors=True)
+    os.makedirs(staging, exist_ok=True)
+    movies = episodes = subtitles = 0
+
+    for candidate in winners.values():
+        quality = quality_string(candidate["quality"])
+        group = f"-{candidate['quality']['group']}" if candidate["quality"]["group"] else ""
+        tmdb = f" {{tmdb-{candidate.get('tmdb')}}}" if candidate.get("tmdb") else ""
+        year = f" ({candidate['year']})" if candidate.get("year") else ""
+        extension = os.path.splitext(candidate["name"])[1]
+
+        if candidate["kind"] == "movie":
+            folder = safe_name(f"{candidate['title']}{year}{tmdb}")
+            filename = safe_name(f"{candidate['title']}{year}{tmdb} {quality}{group}{extension}")
+            destination_dir = os.path.join(staging, "Movies", folder)
+            movies += 1
+        else:
+            show = safe_name(f"{candidate['title']}{year}{tmdb}")
+            episode_title = ""
+            if candidate.get("tmdb"):
+                episode_title = safe_name(TMDB.episode_title(candidate["tmdb"], candidate["season"], candidate["episode"]), 90)
+            stamp = f"S{candidate['season']:02d}E{candidate['episode']:02d}"
+            if candidate.get("episode_end"):
+                stamp += f"-E{candidate['episode_end']:02d}"
+            middle = f" - {episode_title}" if episode_title else ""
+            filename = safe_name(f"{candidate['title']} - {stamp}{middle}{extension}")
+            destination_dir = os.path.join(staging, "Series", show, f"Season {candidate['season']:02d}")
+            episodes += 1
+
+        os.makedirs(destination_dir, exist_ok=True)
+        destination = os.path.join(destination_dir, filename)
+        if os.path.lexists(destination):
+            continue
+        os.symlink(target_for(candidate["path"]), destination)
+
+        stem = os.path.splitext(destination)[0]
+        for subtitle in sibling_subtitles(os.path.dirname(candidate["path"]), os.path.splitext(candidate["name"])[0]):
+            suffix = os.path.basename(subtitle)[len(os.path.splitext(candidate["name"])[0]):]
+            link = f"{stem}{suffix}"
+            if not os.path.lexists(link):
+                try:
+                    os.symlink(target_for(subtitle), link)
+                    subtitles += 1
+                except OSError:
+                    pass
+
+    shutil.rmtree(CLEAN, ignore_errors=True)
+    os.rename(staging, CLEAN)
+    return movies, episodes, subtitles
+
+
+def build_once() -> bool:
+    if not os.path.isdir(SOURCE):
+        log(f"{SOURCE} is missing; leaving {CLEAN} alone")
+        return False
+    try:
+        if not os.listdir(SOURCE):
+            log(f"{SOURCE} is empty (mount down?); leaving {CLEAN} alone")
+            return False
+    except OSError as err:
+        log(f"cannot list {SOURCE}: {err}; leaving {CLEAN} alone")
+        return False
+
+    started = time.time()
+    candidates = collect()
+    if not candidates:
+        log("no usable video files; leaving the existing tree alone")
+        return False
+    if TMDB.available:
+        for candidate in candidates:
+            identity(candidate)
+        log(f"tmdb resolved {sum(1 for c in candidates if c.get('tmdb'))} of {len(candidates)} files")
+    winners = winners_of(candidates)
+    movies, episodes, subtitles = write_tree(winners)
+    log(
+        f"built {CLEAN}: {movies} movies, {episodes} episodes, {subtitles} subtitles, "
+        f"{len(candidates) - len(winners)} duplicates dropped, {time.time() - started:.0f}s"
+    )
+    TMDB.save()
+    return True
+
+
+def main() -> int:
+    log(
+        f"watching {SOURCE} -> {CLEAN}, links use {TARGET_PREFIX}, "
+        f"tmdb={'on' if TMDB.available else 'off'}"
+    )
+    while True:
+        try:
+            build_once()
+        except Exception as err:  # one bad build must not kill the service
+            log(f"build failed: {err}")
+        if REBUILD_HOURS <= 0:
+            return 0
+        time.sleep(int(REBUILD_HOURS * 3600))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

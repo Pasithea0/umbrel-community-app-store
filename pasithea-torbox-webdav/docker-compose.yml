@@ -91,6 +91,14 @@ services:
           kill -0 "$$serve_pid" 2>/dev/null || { echo 'torbox-webdav: file browser exited' >&2; exit 1; }
           sleep 15
         done
+    # The namer only starts once the mount is up: its /src bind is a snapshot,
+    # so a mount created after it started would be invisible to it.
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qs ' /torbox ' /proc/mounts"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
     volumes:
       # The app's own data, for the optional credentials file.
       - ${APP_DATA_DIR}/data:/config
@@ -104,3 +112,28 @@ services:
       # reaches it either by picking it or with a custom mount (host path
       # /Home/TorBox) at a container path of its choosing.
       - ${UMBREL_ROOT}/home/TorBox:/torbox:rshared
+
+  # Reads the mount and writes a clean, de-duplicated tree of symlinks beside
+  # it, so a media app can index readable titles instead of duplicate scene
+  # releases. TorBox itself is never modified: the tree holds links only.
+  namer:
+    image: python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+    restart: on-failure
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      TORBOX_SOURCE: /src
+      TORBOX_CLEAN: /clean
+      # What the media app sees the mount as; symlink targets use this prefix.
+      TORBOX_TARGET_PREFIX: /torbox
+      TORBOX_TMDB_API_KEY: ${TORBOX_TMDB_API_KEY:-}
+      TORBOX_REBUILD_HOURS: ${TORBOX_REBUILD_HOURS:-6}
+    entrypoint: ["python3", "/config/namer.py"]
+    volumes:
+      - ${APP_DATA_DIR}/data:/config
+      # Same host folder as the mount; naming walks it, never writes to it.
+      - ${UMBREL_ROOT}/home/TorBox:/src:ro
+      # rshared for the same reason as the mount: the clean tree has to be
+      # bindable by other apps.
+      - ${UMBREL_ROOT}/home/TorBoxClean:/clean:rshared
