@@ -240,7 +240,9 @@ each on its own package. Each
 needs `curl`, `jq`, and either [`crane`](https://github.com/google/go-containerregistry)
 or `docker buildx`. It prints what it found and either repins the package or
 reports that it is already current. It never commits — review `git diff` and
-commit yourself.
+commit yourself. TorBox WebDAV pins an rclone release (`1.71.2`) by digest
+rather than a `latest` tag, so it is bumped by hand when rclone cuts a release;
+`crane digest rclone/rclone:<tag>` gives the new pin.
 
 ## Validating a change
 
