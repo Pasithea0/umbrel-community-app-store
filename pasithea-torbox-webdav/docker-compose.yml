@@ -73,9 +73,12 @@ services:
         # range request. "full" would download whole files into the cache on
         # every ffprobe, which a 2,500-title scan turns into gigabytes of disk
         # churn; the cache here is only a safety net for stray writes.
+        # TorBox throttles with HTTP/2 GOAWAYs (ENHANCE_YOUR_CALM) once a scan
+        # opens a few dozen files: HTTP/1.1 plus a request cap and more retries
+        # keeps a library scan (or eight concurrent probes) from being cut off.
         # Kept on one line on purpose: umbrelOS re-emits this file through a YAML
         # dumper, which breaks shell backslash continuations.
-        rclone --config /tmp/rclone.conf mount torbox: /torbox --read-only --allow-other --allow-non-empty --uid 1000 --gid 1000 --umask 002 --vfs-cache-mode writes --cache-dir /cache/vfs --vfs-cache-max-size 4G --vfs-cache-max-age 24h --buffer-size 32M --vfs-read-chunk-size 16M --vfs-read-chunk-size-limit 256M --dir-cache-time 1h --attr-timeout 1h --poll-interval 0 --log-level INFO &
+        rclone --config /tmp/rclone.conf mount torbox: /torbox --read-only --allow-other --allow-non-empty --uid 1000 --gid 1000 --umask 002 --vfs-cache-mode writes --cache-dir /cache/vfs --vfs-cache-max-size 4G --vfs-cache-max-age 24h --buffer-size 32M --vfs-read-chunk-size 16M --vfs-read-chunk-size-limit 256M --dir-cache-time 1h --attr-timeout 1h --poll-interval 0 --disable-http2 --tpslimit 12 --tpslimit-burst 24 --low-level-retries 20 --retries 5 --log-level INFO &
         # Forward docker's stop signal to rclone so it unmounts instead of
         # leaving a dead FUSE endpoint that blocks the next start.
         trap 'kill -TERM "$$mount_pid" "$$serve_pid" 2>/dev/null; wait; exit 0' TERM INT
