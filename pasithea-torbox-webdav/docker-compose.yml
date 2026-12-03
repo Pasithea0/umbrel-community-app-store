@@ -68,21 +68,9 @@ services:
         # Full VFS caching is what makes seeking work: the backend answers range
         # requests, but rclone will not treat it as streamable on its own, so
         # chunks are fetched into the cache on demand and capped by size.
-        rclone --config /tmp/rclone.conf mount torbox: /torbox \
-          --read-only \
-          --allow-other \
-          --allow-non-empty \
-          --uid 1000 --gid 1000 --umask 002 \
-          --vfs-cache-mode full \
-          --cache-dir /cache/vfs \
-          --vfs-cache-max-size 15G \
-          --vfs-cache-max-age 72h \
-          --vfs-read-chunk-size 8M \
-          --vfs-read-chunk-size-limit 128M \
-          --vfs-read-ahead 32M \
-          --dir-cache-time 10m \
-          --poll-interval 0 \
-          --log-level INFO &
+        # Kept on one line on purpose: umbrelOS re-emits this file through a YAML
+        # dumper, which breaks shell backslash continuations.
+        rclone --config /tmp/rclone.conf mount torbox: /torbox --read-only --allow-other --allow-non-empty --uid 1000 --gid 1000 --umask 002 --vfs-cache-mode full --cache-dir /cache/vfs --vfs-cache-max-size 15G --vfs-cache-max-age 72h --vfs-read-chunk-size 8M --vfs-read-chunk-size-limit 128M --vfs-read-ahead 32M --dir-cache-time 10m --poll-interval 0 --log-level INFO &
         mount_pid=$$!
         tries=0
         while ! grep -qs ' /torbox ' /proc/mounts; do
