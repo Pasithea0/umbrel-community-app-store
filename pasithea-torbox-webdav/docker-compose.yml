@@ -89,6 +89,18 @@ services:
           fi
           sleep 2
         done
+        # mount(2) returning does not mean the tree is readable: until rclone
+        # has fetched the root listing every path under it answers ENOENT, which
+        # a scanner reads as "files disappeared".
+        tries=0
+        while [ -z "$$(ls -A /torbox 2>/dev/null | head -1)" ]; do
+          tries=$$((tries + 1))
+          if [ "$$tries" -ge 90 ]; then
+            echo 'torbox-webdav: the mount is up but TorBox returned no entries' >&2
+            exit 1
+          fi
+          sleep 2
+        done
         echo "torbox-webdav: mounted, $$(ls -1 /torbox | wc -l) top-level entries"
         # A read-only file browser over the same mount, so the app has a page
         # and a visible health signal: if this answers, the mount is alive.
@@ -102,7 +114,7 @@ services:
     # The namer only starts once the mount is up: its /src bind is a snapshot,
     # so a mount created after it started would be invisible to it.
     healthcheck:
-      test: ["CMD-SHELL", "grep -qs ' /torbox ' /proc/mounts"]
+      test: ["CMD-SHELL", "test -n \"$$(ls -A /torbox 2>/dev/null | head -1)\""]
       interval: 10s
       timeout: 5s
       retries: 30

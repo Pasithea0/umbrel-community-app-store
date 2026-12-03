@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: media
 name: TorBox WebDAV
-version: "0.6.1"
+version: "0.6.2"
 tagline: Mount your TorBox cloud files as a folder the media apps can read
 description: >-
   TorBox WebDAV mounts your TorBox account's WebDAV endpoint
