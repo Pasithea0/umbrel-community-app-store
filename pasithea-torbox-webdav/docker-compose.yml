@@ -136,8 +136,11 @@ services:
       TORBOX_TARGET_PREFIX: /torbox
       TORBOX_TMDB_API_KEY: ${TORBOX_TMDB_API_KEY:-}
       TORBOX_REBUILD_HOURS: ${TORBOX_REBUILD_HOURS:-6}
+    # The script ships at the package root, which umbrelOS refreshes on update;
+    # anything under data/ is the app's persistent state and is never replaced.
     entrypoint: ["python3", "/config/namer.py"]
     volumes:
+      - ${APP_DATA_DIR}/namer.py:/config/namer.py:ro
       - ${APP_DATA_DIR}/data:/config
       # Same host folder as the mount; naming walks it, never writes to it.
       - ${UMBREL_ROOT}/home/TorBox:/src:ro
