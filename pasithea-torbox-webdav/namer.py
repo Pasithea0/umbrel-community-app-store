@@ -48,6 +48,9 @@ SILO_URL = os.environ.get("TORBOX_SILO_URL", "").rstrip("/")
 SILO_KEY = os.environ.get("TORBOX_SILO_API_KEY", "").strip()
 SILO_LIBRARY = os.environ.get("TORBOX_SILO_LIBRARY_ID", "4").strip()
 REBUILD_HOURS = float(os.environ.get("TORBOX_REBUILD_HOURS", "6") or 6)
+# Where the fast drive's own library is mounted, so anything already there is
+# not linked a second time through WebDAV. Colon separated.
+LOCAL_ROOTS = [part for part in os.environ.get("TORBOX_LOCAL_ROOTS", "").split(":") if part.strip()]
 
 VIDEO_EXT = {
     ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".ts", ".m2ts", ".webm",
@@ -385,6 +388,111 @@ def walk_mount(workers: int) -> list[tuple[str, str, int]]:
     return found
 
 
+REGION_TAGS = {"us", "uk", "au", "ca", "usa", "gb"}
+
+
+def title_tokens(text: str) -> frozenset:
+    """Loose identity for matching a TorBox title against a local file name.
+
+    Years, bracketed tags, punctuation, leading articles and region tags are
+    dropped so "The Agency (2024)", "Agency 2024 1080p" and "The Office (US)"
+    land on comparable word sets.
+    """
+    text = text.lower()
+    text = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", text)
+    text = re.sub(r"\b(?:19|20)\d{2}\b", " ", text)
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    words = [
+        word for word in text.split()
+        if word not in {"the", "a", "an"} and word not in REGION_TAGS
+    ]
+    return frozenset(words)
+
+
+def same_title(ours: frozenset, theirs: frozenset) -> bool:
+    """Same show/film by words, allowing a disambiguator on one side.
+
+    "the office" against "the office us" matches; "you" against "you me her"
+    does not, because a one-word side only matches on an exact set.
+    """
+    if not ours or not theirs:
+        return False
+    if ours == theirs:
+        return True
+    if len(ours) <= len(theirs):
+        return ours < theirs and len(ours) >= 2
+    return theirs < ours and len(theirs) >= 2
+
+
+def scan_local() -> tuple[list[tuple[frozenset, int | None]], list[tuple[frozenset, set]]]:
+    """What the fast drive already has: films by title/year, shows by season.
+
+    A show carries the set of seasons present locally; ``None`` in that set
+    means a file with no season number, which counts as the whole show.
+    """
+    movies: list[tuple[frozenset, int | None]] = []
+    shows: dict[frozenset, set] = {}
+    files = 0
+    for root in LOCAL_ROOTS:
+        if not os.path.isdir(root):
+            log(f"local root {root} is not mounted; ignoring it")
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [
+                name for name in dirnames
+                if not name.startswith(".") and name.lower() not in {"complete", "incomplete", "radarr", "tv-sonarr"}
+            ]
+            relative = os.path.relpath(dirpath, root)
+            top = relative.split(os.sep)[0].lower() if relative != "." else ""
+            folder = split_release(os.path.basename(dirpath)) if dirpath != root else None
+            for name in filenames:
+                stem, extension = os.path.splitext(name)
+                if extension.lower() not in VIDEO_EXT:
+                    continue
+                files += 1
+                parsed = split_release(stem)
+                title = parsed["title"] if len(parsed["title"] or "") >= 2 else (folder or {}).get("title", "")
+                tokens = title_tokens(title or "")
+                if not tokens:
+                    continue
+                season = parsed["season"] or (folder or {}).get("season")
+                if not season:
+                    found = re.search(r"(?i)season[ ._-]?(\d{1,2})", relative)
+                    season = int(found.group(1)) if found else None
+                if parsed["episode"] or season or top in {"shows", "tv", "series"}:
+                    shows.setdefault(tokens, set()).add(int(season) if season else None)
+                else:
+                    # A film's year is the last year-like number in its folder
+                    # name: "The Legend of 1900 (1998)" carries 1900 in the
+                    # title, and taking the first one would date it wrongly and
+                    # let the same film through twice.
+                    numbers = re.findall(r"(?:19|20)\d{2}", os.path.basename(dirpath) or stem)
+                    year = int(numbers[-1]) if numbers else (parsed["year"] or (folder or {}).get("year"))
+                    movies.append((tokens, year))
+    log(f"local: {files} files, {len(shows)} shows, {len(movies)} films on the fast drive")
+    return movies, list(shows.items())
+
+
+def local_duplicate(candidate: dict, movies: list, shows: list) -> bool:
+    """True when the fast drive already has this film, or this season of a show."""
+    tokens = title_tokens(candidate["title"])
+    if not tokens:
+        return False
+    if candidate.get("media_kind", candidate["kind"]) == "episode":
+        for local_tokens, seasons in shows:
+            if not same_title(tokens, local_tokens):
+                continue
+            if None in seasons or int(candidate.get("season") or 0) in seasons:
+                return True
+        return False
+    for local_tokens, year in movies:
+        if not same_title(tokens, local_tokens):
+            continue
+        if year is None or candidate.get("year") in (None, year):
+            return True
+    return False
+
+
 def collect() -> tuple[list[dict], dict[str, list[str]]]:
     """One candidate per playable file, plus every file name per directory.
 
@@ -403,7 +511,7 @@ def collect() -> tuple[list[dict], dict[str, list[str]]]:
         stem, extension = os.path.splitext(name)
         if extension.lower() not in VIDEO_EXT:
             continue
-        if re.search(r"(?i)\b(sample|trailer)\b", stem):
+        if re.search(r"(?i)\b(sample|trailer|creditless|opening|ending|ncop|nced|preview|featurette)\b", stem):
             continue
         if size < 50 * 1024 * 1024:
             continue
@@ -663,6 +771,15 @@ def build_once() -> bool:
     winners, unidentified = winners_of(candidates)
     if unidentified:
         log(f"left out {unidentified} files whose title has no TMDB match")
+    if LOCAL_ROOTS:
+        movies, shows = scan_local()
+        before = len(winners)
+        winners = {
+            key: value for key, value in winners.items()
+            if not local_duplicate(value, movies, shows)
+        }
+        if before != len(winners):
+            log(f"{before - len(winners)} releases not linked: already on the fast drive")
     movies, episodes, subtitles, removed = write_tree(winners, directory_files)
     log(
         f"built {CLEAN}: {movies} movies, {episodes} episodes, {subtitles} subtitles, "

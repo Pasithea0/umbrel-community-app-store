@@ -156,6 +156,9 @@ services:
       TORBOX_SILO_API_KEY: ${TORBOX_SILO_API_KEY:-}
       TORBOX_SILO_LIBRARY_ID: ${TORBOX_SILO_LIBRARY_ID:-}
       TORBOX_REBUILD_HOURS: ${TORBOX_REBUILD_HOURS:-6}
+      # Anything already on this fast drive is left out of the clean tree, so a
+      # title shows up once and streams from local storage.
+      TORBOX_LOCAL_ROOTS: ${TORBOX_LOCAL_ROOTS:-}
     # The script ships at the package root, which umbrelOS refreshes on update;
     # anything under data/ is the app's persistent state and is never replaced.
     entrypoint: ["python3", "/config/namer.py"]
@@ -167,3 +170,6 @@ services:
       # rshared for the same reason as the mount: the clean tree has to be
       # bindable by other apps.
       - ${UMBREL_ROOT}/home/TorBoxClean:/clean:rshared
+      # The local library, read only: only its file names are read, to know what
+      # not to link. Mounted from the external drive's media root.
+      - ${UMBREL_ROOT}/external/GSSD/media:/local:ro
