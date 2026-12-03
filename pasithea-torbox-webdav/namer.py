@@ -110,6 +110,15 @@ def safe_name(text: str, limit: int = 120) -> str:
     return text[:limit].strip(" .-")
 
 
+def title_match_score(ours: str, theirs: str) -> float:
+    """Share of our title's words that also appear in the candidate's title."""
+    ours_tokens = {t for t in re.findall(r"[a-z0-9]+", ours.lower()) if len(t) > 1}
+    their_tokens = {t for t in re.findall(r"[a-z0-9]+", (theirs or "").lower()) if len(t) > 1}
+    if not ours_tokens or not their_tokens:
+        return 0.0
+    return len(ours_tokens & their_tokens) / len(ours_tokens)
+
+
 def split_release(raw: str) -> dict:
     """Split a release name into title/year/season/episode plus the technical tail."""
     text = SITE_PREFIX_RE.sub("", raw)
@@ -288,14 +297,19 @@ class Tmdb:
             params.pop("year" if kind == "movie" else "first_air_date_year", None)
             payload = self.get(endpoint, **params)
             results = (payload or {}).get("results") or []
+        # Take the first result that plausibly is this title: TMDB search is
+        # fuzzy, and a wrong match is worse than no match, because the release
+        # would be filed under someone else's film with someone else's artwork.
         hit = None
-        if results:
-            best = results[0]
-            hit = {
-                "id": best.get("id"),
-                "title": best.get("title") or best.get("name"),
-                "date": best.get("release_date") or best.get("first_air_date") or "",
-            }
+        for best in results[:5]:
+            name = best.get("title") or best.get("name") or ""
+            date = best.get("release_date") or best.get("first_air_date") or ""
+            if title_match_score(title, name) < 0.6:
+                continue
+            if year and len(date) >= 4 and date[:4].isdigit() and abs(int(date[:4]) - year) > 1:
+                continue
+            hit = {"id": best.get("id"), "title": name, "date": date}
+            break
         self.cache["search"][key] = hit
         self.dirty = True
         return hit
@@ -465,9 +479,19 @@ def score(candidate: dict) -> float:
     return resolution * 1000 + english * 250 + modern_codec * 100 + min(candidate["size"] / 1024 ** 3, 99) * 0.5
 
 
-def winners_of(candidates: list[dict]) -> dict[str, dict]:
+def winners_of(candidates: list[dict]) -> tuple[dict[str, dict], int]:
+    """Best release per film/episode, dropping anything TMDB could not identify.
+
+    A release whose title does not resolve to a TMDB entry can have no artwork,
+    year or episode name, so it would only land in the library as an unmatched
+    card. With a TMDB key configured those are left out of the tree entirely.
+    """
     groups: dict[str, list[dict]] = {}
+    unidentified = 0
     for candidate in candidates:
+        if TMDB.available and not candidate.get("tmdb"):
+            unidentified += 1
+            continue
         ident = candidate.get("tmdb") or re.sub(r"[^a-z0-9]+", "", candidate["title"].lower())
         if candidate["kind"] == "movie":
             key = f"movie|{ident}|{candidate['year'] or ''}"
@@ -478,7 +502,7 @@ def winners_of(candidates: list[dict]) -> dict[str, dict]:
     for key, options in groups.items():
         options.sort(key=score, reverse=True)
         winners[key] = options[0]
-    return winners
+    return winners, unidentified
 
 
 def target_for(path: str) -> str:
@@ -538,7 +562,9 @@ def write_tree(winners: dict[str, dict], directory_files: dict[str, list[str]]) 
             if candidate.get("episode_end"):
                 stamp += f"-E{candidate['episode_end']:02d}"
             middle = f" - {episode_title}" if episode_title else ""
-            filename = safe_name(f"{candidate['title']} - {stamp}{middle}{extension}")
+            # Same quality suffix as films: resolution, source, HDR, audio,
+            # language, codec and group, so a release stays identifiable.
+            filename = safe_name(f"{candidate['title']} - {stamp}{middle} {quality}{group}{extension}")
             destination_dir = os.path.join(CLEAN, "Series", show, f"Season {candidate['season']:02d}")
             episodes += 1
 
@@ -588,7 +614,9 @@ def build_once() -> bool:
         return False
     if TMDB.available:
         resolve_identities(candidates)
-    winners = winners_of(candidates)
+    winners, unidentified = winners_of(candidates)
+    if unidentified:
+        log(f"left out {unidentified} files whose title has no TMDB match")
     movies, episodes, subtitles, removed = write_tree(winners, directory_files)
     log(
         f"built {CLEAN}: {movies} movies, {episodes} episodes, {subtitles} subtitles, "
