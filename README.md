@@ -69,6 +69,26 @@ repository.
 
 - Upstream: <https://github.com/devblaze/torbox-client>
 
+### TorBox WebDAV
+
+Mounts the account's TorBox WebDAV endpoint as `~/TorBox` on the host, so a
+media app can read cloud-only torrents as a folder with nothing downloaded up
+front. rclone mounts it read-only inside the app and publishes the mount back to
+the host with `rshared` propagation; a media app reaches it either by picking the
+folder or with a custom mount from `/Home/TorBox`, then adds a library at the
+container path. Credentials are the account email and password set in the app's
+Umbrel settings (or in
+`~/umbrel/app-data/pasithea-torbox-webdav/data/torbox-webdav-credentials`), never
+in this repository. The app page is a read-only file browser over the same mount.
+
+Three things are load-bearing: `devices: /dev/fuse` with `cap_add: SYS_ADMIN`
+and `apparmor=unconfined` for FUSE in a container; `allow_other` plus `--uid
+1000` so the uid-1000 media apps can read the mount; and full VFS caching with a
+capped cache, because TorBox answers range requests but rclone will not treat the
+backend as streamable. The rclone invocation is one line on purpose: umbrelOS
+re-emits `docker-compose.yml` through a YAML dumper, which breaks shell
+backslash continuations.
+
 ### Maintainerr
 
 Removes watched media on a schedule so the library does not fill the disk. Rules
