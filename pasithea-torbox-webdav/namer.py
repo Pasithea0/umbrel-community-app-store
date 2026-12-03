@@ -80,7 +80,7 @@ AUDIO_RE = re.compile(
 CHANNELS_RE = re.compile(r"(?i)(?:^|[ ._-])([1-9])[ .]?([01])(?:$|[ ._-])")
 EDITION_RE = re.compile(r"(?i)\b(remastered|director'?s[ .]cut|extended|unrated|uncut|theatrical|imax|special[ .]edition|ultimate[ .]edition)\b")
 
-SEASON_EP_RE = re.compile(r"(?i)\bS(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?-?E?(\d{1,3}))?\b")
+SEASON_EP_RE = re.compile(r"(?i)(?:^|[^A-Za-z0-9])?S(\d{1,2})[ ._-]?E(\d{1,3})(?:[ ._-]?-?E?(\d{1,3}))?\b")
 SEASON_ONLY_RE = re.compile(r"(?i)\bS(?:eason)?[ ._-]?(\d{1,2})(?![ ._-]?E\d)")
 X_EP_RE = re.compile(r"(?i)\b(\d{1,2})x(\d{1,3})\b")
 EP_ONLY_RE = re.compile(r"(?i)(?:^|[ ._-])(?:E|EP|Episode)[ ._-]?(\d{1,3})(?:$|[ ._-])")
@@ -453,13 +453,23 @@ def resolve_identities(candidates: list[dict]) -> None:
 
     resolved = 0
     for index, group in enumerate(groups.values(), 1):
-        hit = TMDB.search(group[0]["title"], group[0]["year"], group[0]["kind"])
+        first = group[0]
+        hit = TMDB.search(first["title"], first["year"], first["kind"])
+        media_kind = first["kind"]
+        if not hit:
+            # A season pack ripped as one file, or a show whose file carries no
+            # SxxEyy, parses as a film; ask TMDB the other way before dropping it.
+            alternate = "episode" if first["kind"] == "movie" else "movie"
+            alt_hit = TMDB.search(first["title"], first["year"], alternate)
+            if alt_hit and alt_hit.get("id"):
+                hit, media_kind = alt_hit, alternate
         if hit and hit.get("id"):
             resolved += 1
             date = str(hit.get("date") or "")
             year = int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else None
             for candidate in group:
                 candidate["tmdb"] = hit["id"]
+                candidate["media_kind"] = media_kind
                 if hit.get("title"):
                     candidate["title"] = hit["title"]
                 if not candidate.get("year") and year:
@@ -500,6 +510,17 @@ def winners_of(candidates: list[dict]) -> tuple[dict[str, dict], int]:
     unidentified = 0
     for candidate in candidates:
         if TMDB.available and not candidate.get("tmdb"):
+            unidentified += 1
+            continue
+        media_kind = candidate.get("media_kind", candidate["kind"])
+        has_episode = bool(candidate.get("season") and candidate.get("episode"))
+        if media_kind == "episode" and not has_episode:
+            # A show with no episode number cannot be filed into a season
+            # folder or given an episode name, so it is not published.
+            unidentified += 1
+            continue
+        if media_kind == "movie" and has_episode:
+            # The name says episode but TMDB says film: the match is wrong.
             unidentified += 1
             continue
         ident = candidate.get("tmdb") or re.sub(r"[^a-z0-9]+", "", candidate["title"].lower())
