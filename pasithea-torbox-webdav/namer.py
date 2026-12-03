@@ -820,12 +820,16 @@ def main() -> int:
     )
     while True:
         try:
-            build_once()
+            built = build_once()
         except Exception as err:  # one bad build must not kill the service
             log(f"build failed: {err}")
+            built = False
         if REBUILD_HOURS <= 0:
             return 0
-        time.sleep(int(REBUILD_HOURS * 3600))
+        # A pass that could not read its source (the mount is still coming up)
+        # retries in two minutes instead of leaving the tree stale for a whole
+        # rebuild interval.
+        time.sleep(int(REBUILD_HOURS * 3600) if built else 120)
 
 
 if __name__ == "__main__":
