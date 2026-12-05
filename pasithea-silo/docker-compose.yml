@@ -14,7 +14,7 @@ services:
     # Upstream publishes no releases: `latest` and per-commit tags are built from
     # main. This tag is the full commit SHA the image was built from, so the
     # pinned image is traceable. scripts/update-silo.sh keeps it current.
-    image: ghcr.io/silo-server/silo-server:e3047ba465c51950d96a2fd2dfcb872b4b18be64@sha256:08c098de6127db5b9ce3f74593e4358498443fb30cbd41267f459ee33b7b41c7
+    image: ghcr.io/silo-server/silo-server:cdf344f9d238ee5e11e04a581538ab14f85b96c8@sha256:749014be1494e127eab2f4d76291cadc744257f53e9f1c4b674c002c23b0749a
     restart: on-failure
     # On stop Silo fails readiness, keeps serving for SILO_SHUTDOWN_DELAY (5s by
     # default), then finishes in-flight requests. Docker's default 10s stop
@@ -101,7 +101,7 @@ services:
       retries: 5
 
   silo-redis:
-    image: redis:8.2-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
+    image: redis:8.2-alpine@sha256:5e9ef054b1f251c142f0a53df4e3dba564aa7add60039bade65cf7e53cb8faa0
     restart: on-failure
     volumes:
       - ${APP_DATA_DIR}/data/redis:/data
