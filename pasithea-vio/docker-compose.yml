@@ -15,7 +15,7 @@ services:
     # built from main by its Docker Image workflow. This tag is the full commit
     # SHA the image was built from, so the pinned image is traceable back to
     # source. scripts/update-vio.sh keeps it current.
-    image: ghcr.io/kipsilabs/vio:d7e2f79eb90d013be977c9ed704acb7070ed2aae@sha256:ab082ca495e09f37bf5cae04eb170cf13763dfdbfd916a03dc06f7c49c5fbd93
+    image: ghcr.io/kipsilabs/vio:d3ae974c6210a0620a5e8f8440cdc8f30d048912@sha256:333422ada2829620f2b80b72b1a346e30626ed9767bd87d2c9184341a61c510b
     restart: on-failure
     # Vio runs database migrations before its HTTP listener starts, and migrating
     # a large library can take minutes. Docker's default 10s stop timeout would
@@ -95,7 +95,7 @@ services:
       retries: 5
 
   vio-redis:
-    image: redis:8.2-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
+    image: redis:8.2-alpine@sha256:5e9ef054b1f251c142f0a53df4e3dba564aa7add60039bade65cf7e53cb8faa0
     restart: on-failure
     volumes:
       - ${APP_DATA_DIR}/data/redis:/data
