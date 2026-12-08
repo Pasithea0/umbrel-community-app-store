@@ -14,7 +14,7 @@ services:
     # Upstream publishes no releases: `latest` and per-commit tags are built from
     # main. This tag is the full commit SHA the image was built from, so the
     # pinned image is traceable. scripts/update-silo.sh keeps it current.
-    image: ghcr.io/silo-server/silo-server:835131fe13053363273196eaa29ac503e15aa350@sha256:d145c63d28fcc596704d0f9f78eff9ac1250554cca3de2d88db5d7ec9f6e036f
+    image: ghcr.io/silo-server/silo-server:656dc017706b8447116fde0e0b26b001ae225154@sha256:5ab1df573c60d7c9b3fdc60aa3a9a54d798a5e96526bf419e93d398523a35e49
     restart: on-failure
     # On stop Silo fails readiness, keeps serving for SILO_SHUTDOWN_DELAY (5s by
     # default), then finishes in-flight requests. Docker's default 10s stop
@@ -84,7 +84,7 @@ services:
   # and `silo-redis` are unambiguous. Rename these only together with the URLs
   # they appear in.
   silo-postgres:
-    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
+    image: pgvector/pgvector:pg18@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
     restart: on-failure
     shm_size: 8gb
     environment:
