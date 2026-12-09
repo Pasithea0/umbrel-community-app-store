@@ -17,7 +17,7 @@ folderAccess:
         targetPath: /media
 category: media
 name: Tdarr
-version: "3.11.00"
+version: "3.12.00"
 tagline: Re-encode oversized video files to HEVC in the background
 description: >-
   Tdarr watches a folder of video, decides per file whether it is worth
@@ -80,7 +80,7 @@ port: 8265
 gallery: []
 path: ""
 icon: https://raw.githubusercontent.com/HaveAGitGat/Tdarr/master/assets/tdarr-logo.png
-releaseNotes: "Tdarr updated to 3.11.00. Upstream release: https://github.com/HaveAGitGat/Tdarr/releases/tag/3.11.00"
+releaseNotes: "Tdarr updated to 3.12.00. Upstream release: https://github.com/HaveAGitGat/Tdarr/releases/tag/3.12.00"
 torOnly: false
 permissions:
   - STORAGE_DOWNLOADS
