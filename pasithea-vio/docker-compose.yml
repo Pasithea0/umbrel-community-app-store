@@ -95,7 +95,7 @@ services:
       retries: 5
 
   vio-redis:
-    image: redis:8.2-alpine@sha256:949b65ae063b8ba9d0c869e732a3722a474dcda11718d4affaeb7a325b83a3d7
+    image: redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
     restart: on-failure
     volumes:
       - ${APP_DATA_DIR}/data/redis:/data
