@@ -18,7 +18,7 @@ folderAccess:
         readOnly: true
 category: media
 name: Silo
-version: "c7bd80b"
+version: "c010f9d"
 tagline: Self-hosted media streaming server
 description: >-
   Silo is a self-hosted media streaming server. Point it at your movies and
@@ -58,7 +58,7 @@ path: ""
 icon: https://siloserver.org/web-app-icon-512.png
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Silo updated to upstream commit c7bd80b. Full changes: https://github.com/Silo-Server/silo-server/compare/7a367305a2a3b54b9bba697aa93450479c3246b2...c7bd80b27d71c3f69b85f32db94fd9e9cee9d284"
+releaseNotes: "Silo updated to upstream commit c010f9d. Full changes: https://github.com/Silo-Server/silo-server/compare/c7bd80b27d71c3f69b85f32db94fd9e9cee9d284...c010f9d0b48cd1f3ddeed5a87b2025028640d1c1"
 permissions:
   - STORAGE_DOWNLOADS
 submitter: Pasithea0
