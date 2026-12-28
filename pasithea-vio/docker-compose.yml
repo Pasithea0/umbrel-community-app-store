@@ -15,7 +15,7 @@ services:
     # built from main by its Docker Image workflow. This tag is the full commit
     # SHA the image was built from, so the pinned image is traceable back to
     # source. scripts/update-vio.sh keeps it current.
-    image: ghcr.io/kipsilabs/vio:9526573ab42e51751776f5ddb8f51bea81200b0b@sha256:fbb072e60b56c6b23cfcc00c22388b9b8f7c6220ada59b8d13d24884b2b8100d
+    image: ghcr.io/kipsilabs/vio:2648aff61e002189890ca040e305077789a82893@sha256:d87bf8140fe8364f9667e19269c2ba538e549e165aeb4830eaf71d1074664f80
     restart: on-failure
     # Vio runs database migrations before its HTTP listener starts, and migrating
     # a large library can take minutes. Docker's default 10s stop timeout would
