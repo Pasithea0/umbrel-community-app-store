@@ -66,6 +66,15 @@ services:
       - /proc/stat:/host/proc/stat:ro
       - /proc/loadavg:/host/proc/loadavg:ro
     ports:
+      # Silo's own API port, published directly. This is what lets a native app
+      # use Silo's Local network address: the API listener hands TLS (and plain
+      # HTTP) to the same port, presenting a key derived from SECRET_KEY that
+      # clients pin from the connections document, and a client only accepts a
+      # LAN address that presents that key. Port 8104 goes through Umbrel's
+      # app_proxy, which terminates TLS with Umbrel's own certificate, so that
+      # check cannot pass there (docs/architecture/server-identity.md, "Local
+      # network TLS"). Away from home, clients keep using 8104.
+      - "18104:8080"
       # Jellyfin/Emby and Audiobookshelf compatible APIs. Silo's defaults for
       # these are 8096 and 13378, which the official Jellyfin and Audiobookshelf
       # Umbrel apps already claim, so they are remapped here.

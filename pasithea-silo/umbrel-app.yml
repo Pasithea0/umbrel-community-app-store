@@ -45,8 +45,14 @@ description: >-
   because the official Jellyfin and Audiobookshelf Umbrel apps already use them.
 
 
-  This package does not configure hardware transcoding. Video conversion uses the
-  CPU unless you set up acceleration inside Silo yourself.
+  Silo's own apps can stay on the local network instead of streaming through the
+  internet: set Silo's Local network address (Admin > Settings > Server) to
+  http://<your-umbrel-ip>:18104, the app's direct API port.
+
+
+  Hardware transcoding: this package declares the GPU permission, so Silo finds
+  the GPU Umbrel exposes and lists it under its transcoding settings. Turn the
+  hardware encoder on there; without a usable GPU, conversion stays on the CPU.
 developer: Silo
 website: https://siloserver.org
 dependencies: []
@@ -58,8 +64,9 @@ path: ""
 icon: https://siloserver.org/web-app-icon-512.png
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Silo updated to upstream commit 99a7e16. Full changes: https://github.com/Silo-Server/silo-server/compare/f515befee314629ff5737aae5627a611014086c8...99a7e168d6c2af4f7847b566bf4492939e7f22bb"
+releaseNotes: "Silo updated to upstream commit 99a7e16. Full changes: https://github.com/Silo-Server/silo-server/compare/f515befee314629ff5737aae5627a611014086c8...99a7e168d6c2af4f7847b566bf4492939e7f22bb. This package now declares the GPU permission, so Silo can transcode in hardware on Umbrel's GPU: turn the hardware encoder on under Silo's transcoding settings. It also publishes Silo's API port directly on 18104, so Silo's own apps can play over the local network: set Admin > Settings > Server > Local network address to http://<umbrel-ip>:18104."
 permissions:
   - STORAGE_DOWNLOADS
+  - GPU
 submitter: Pasithea0
 submission: https://github.com/Pasithea0/umbrel-community-app-store

@@ -24,7 +24,7 @@ Self-hosted media streaming server. Silo runs with its own bundled PostgreSQL
 - Upstream: <https://siloserver.org> · <https://github.com/Silo-Server/silo-server>
 - Install guide: <https://siloserver.org/docs/install>
 
-Three things differ from the upstream Docker Compose instructions, all because
+Four things differ from the upstream Docker Compose instructions, all because
 this is a managed Umbrel package rather than a hand-run stack:
 
 - **Media paths.** Umbrel mounts your media at `/media` and `/downloads` inside
@@ -36,9 +36,19 @@ this is a managed Umbrel package rather than a hand-run stack:
   and 13378, because the official Jellyfin and Audiobookshelf Umbrel apps
   already own those ports. Point Jellyfin/Emby clients at 18096 and
   Audiobookshelf clients at 13379.
+- **A direct API port.** The app's own port, **8104**, is Umbrel's proxy, and
+  Silo's native apps will not take a local-network address from it: Silo
+  authenticates a LAN address by the TLS key on it, and that key
+  (`lantls`, derived from `SECRET_KEY`) is only presented by Silo's own
+  listener. Port **18104** publishes that listener directly, so the Local
+  network address can be `http://<umbrel-ip>:18104`.
 - **Database hostnames.** Upstream calls its database and cache `postgres` and
   `redis`; here they are `silo-postgres` and `silo-redis`. See
   [Service names](#service-names-are-app-specific) for why.
+
+The package declares the `GPU` permission, so Silo finds the GPU Umbrel exposes
+and offers hardware transcoding in its settings. Turn it on there; with no
+usable GPU, conversion stays on the CPU.
 
 Secrets (`SECRET_KEY`, the PostgreSQL password) are derived from Umbrel's device
 seed by `pasithea-silo/exports.sh`, so they are stable across restarts and
@@ -162,8 +172,9 @@ database and cache are named `vio-postgres` and `vio-redis` for the reason in
 [Service names](#service-names-are-app-specific).
 
 `SECRET_KEY` and the PostgreSQL password are derived from Umbrel's device seed
-by `pasithea-vio/exports.sh`, so neither is in this repository. As with Silo,
-this package does not configure hardware transcoding.
+by `pasithea-vio/exports.sh`, so neither is in this repository. Unlike Silo,
+this package declares no `GPU` permission and does not configure hardware
+transcoding.
 
 ## Updates are automatic
 
