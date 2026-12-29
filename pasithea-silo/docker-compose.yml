@@ -71,6 +71,11 @@ services:
       # Umbrel apps already claim, so they are remapped here.
       - "18096:8096"
       - "13379:13378"
+      # Direct access to Silo's API for its own apps on the local network. They
+      # only accept a TLS connection that presents Silo's own key, and app_proxy
+      # answers with Umbrel's certificate on 8104. This port skips the Umbrel
+      # login, so Silo's own login is what protects it.
+      - "18104:8080"
     depends_on:
       silo-postgres:
         condition: service_healthy

@@ -45,8 +45,9 @@ description: >-
   because the official Jellyfin and Audiobookshelf Umbrel apps already use them.
 
 
-  This package does not configure hardware transcoding. Video conversion uses the
-  CPU unless you set up acceleration inside Silo yourself.
+  Silo has access to the device's GPU for hardware transcoding. You can check the
+  acceleration in Silo's playback settings. Without it, video conversion uses the
+  CPU.
 developer: Silo
 website: https://siloserver.org
 dependencies: []
@@ -61,5 +62,6 @@ defaultPassword: ""
 releaseNotes: "Silo updated to upstream commit 99a7e16. Full changes: https://github.com/Silo-Server/silo-server/compare/f515befee314629ff5737aae5627a611014086c8...99a7e168d6c2af4f7847b566bf4492939e7f22bb"
 permissions:
   - STORAGE_DOWNLOADS
+  - GPU
 submitter: Pasithea0
 submission: https://github.com/Pasithea0/umbrel-community-app-store
