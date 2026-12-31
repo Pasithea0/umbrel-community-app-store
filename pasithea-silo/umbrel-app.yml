@@ -18,7 +18,7 @@ folderAccess:
         readOnly: true
 category: media
 name: Silo
-version: "878cd81"
+version: "0.24.1"
 tagline: Self-hosted media streaming server
 description: >-
   Silo is a self-hosted media streaming server. Point it at your movies and
@@ -64,7 +64,7 @@ path: ""
 icon: https://siloserver.org/web-app-icon-512.png
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Silo updated to upstream commit 878cd81. Full changes: https://github.com/Silo-Server/silo-server/compare/99a7e168d6c2af4f7847b566bf4492939e7f22bb...878cd81c9c73fa17494292ac6c96f02f61e74619"
+releaseNotes: "Silo 0.24.1, the first versioned Silo release: the package now follows upstream releases instead of tracking main. Back up before updating: Silo cannot roll its database back in place. Release notes: https://github.com/Silo-Server/silo-server/releases/tag/v0.24.1. This package also declares the GPU permission, so Silo can transcode in hardware on Umbrel's GPU (turn the hardware encoder on under Silo's transcoding settings), and publishes Silo's API port directly on 18104 for local-network playback: set Admin > Settings > Server > Local network address to http://<umbrel-ip>:18104."
 permissions:
   - STORAGE_DOWNLOADS
   - GPU

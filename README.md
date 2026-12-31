@@ -24,7 +24,7 @@ Self-hosted media streaming server. Silo runs with its own bundled PostgreSQL
 - Upstream: <https://siloserver.org> · <https://github.com/Silo-Server/silo-server>
 - Install guide: <https://siloserver.org/docs/install>
 
-Four things differ from the upstream Docker Compose instructions, all because
+Five things differ from the upstream Docker Compose instructions, all because
 this is a managed Umbrel package rather than a hand-run stack:
 
 - **Media paths.** Umbrel mounts your media at `/media` and `/downloads` inside
@@ -45,6 +45,9 @@ this is a managed Umbrel package rather than a hand-run stack:
 - **Database hostnames.** Upstream calls its database and cache `postgres` and
   `redis`; here they are `silo-postgres` and `silo-redis`. See
   [Service names](#service-names-are-app-specific) for why.
+- **Silo Direct's UDP port.** 0.24 turns Silo Direct (in testing) on by default
+  and wants UDP 8094 published for it. The package does not publish it, so a
+  direct connection falls back to the normal route; nothing else is affected.
 
 The package declares the `GPU` permission, so Silo finds the GPU Umbrel exposes
 and offers hardware transcoding in its settings. Turn it on there; with no
@@ -180,24 +183,29 @@ transcoding.
 
 `pasithea-silo` is kept current by
 [`.github/workflows/update-silo.yml`](.github/workflows/update-silo.yml), which
-runs daily and on demand. There is no upstream release to bump against: Silo
-publishes no GitHub releases or version tags, so its images are built from
-`main` and tagged with the commit they came from.
+runs daily and on demand. It follows upstream's **releases**: since v0.24.0 Silo
+publishes a release (and an image tag of the same version) every Sunday, plus
+patch releases such as 0.24.1 on other days when enough has landed.
 
 Each run:
 
-1. Resolves the head commit of `Silo-Server/silo-server` main.
-2. Checks that GHCR has actually published an image for that exact commit, and
+1. Resolves the newest release of `Silo-Server/silo-server` through
+   `/releases/latest`, so pre-releases are skipped.
+2. Checks that GHCR has actually published an image for that version tag, and
    that it covers both `linux/amd64` and `linux/arm64`. If upstream CI has not
    finished building, the run does nothing and the next one picks it up.
-3. Repins `pasithea-silo/docker-compose.yml` to that commit's tag and digest.
+3. Repins `pasithea-silo/docker-compose.yml` to that version's tag and digest.
 4. Refreshes the pinned digests of the bundled PostgreSQL and Redis images.
 5. Lints the package with Umbrel's own linter, then commits.
 
-Manifest `version` follows the pinned upstream commit, which is what makes
-umbrelOS offer the update. When only a bundled dependency image moves and
-upstream itself has not, the version gains a `-patch.N` suffix so the update is
-still offered without claiming a new upstream revision.
+Manifest `version` is the release version, which is what makes umbrelOS offer
+the update. When only a bundled dependency image moves and upstream itself has
+not, the version gains a `-patch.N` suffix so the update is still offered
+without claiming a new upstream release.
+
+To follow every build as it merges instead of releases, point the pinned image
+at `ghcr.io/silo-server/silo-server:dev`. That is for a fork or a local build:
+this workflow pins it back to a release on its next run.
 
 To update a user's install, umbrelOS needs the app-store manifest to change; the
 update then lands the next time they check for app updates. Nothing needs to be
