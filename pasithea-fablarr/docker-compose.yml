@@ -37,6 +37,10 @@ services:
       # setup code (which it would otherwise print to the log), and the manifest
       # declares deterministicPassword so the dashboard can show it.
       - APP_PASSWORD=${APP_PASSWORD}
+      # Fablarr refuses any Host header that is not an IP, localhost or *.local -
+      # a guard against DNS rebinding. Other Umbrel apps reach it by container
+      # name, so the name has to be on the allow list explicitly.
+      - ALLOWED_HOSTS=pasithea-fablarr_server_1,fablarr
     volumes:
       # Config and the SQLite database. The image runs as uid/gid 1000 and
       # umbrelOS owns app data with the same pair, so the bind lines up as-is.
