@@ -197,6 +197,46 @@ by `pasithea-vio/exports.sh`, so neither is in this repository. Unlike Silo,
 this package declares no `GPU` permission and does not configure hardware
 transcoding.
 
+### Fablarr
+
+Sonarr and Radarr for audiobooks and ebooks: a wanted list, indexer searches,
+hand-off to the download client, and an import into the library by hard link.
+
+- Upstream: <https://github.com/Darhole/fablarr>
+- Web UI on port **8107**
+
+Four things differ from upstream's example compose file:
+
+- **One folder, chosen in Umbrel.** Upstream mounts its media root at
+  `/mnt/media`; here that path is the app's folder access, defaulting to
+  Umbrel's Downloads folder. Point it at the same folder TorBox Client writes to
+  (`/External/<drive>/media`), because a hard-link import needs both sides to be
+  the same filesystem *and* the same mount. Fablarr needs write access to that
+  folder, so it cannot be read-only.
+- **Unlocked.** Upstream ships with `TRACKER_ACCESS: "off"`, where the app can
+  look books up but not search indexers or download. The package sets it to `on`
+  in `docker-compose.yml`, which the web page cannot change either way. Undo it
+  in the compose file if the app should sit inert.
+- **The login is umbrelOS's.** Fablarr would otherwise print a one-time setup
+  code to the container log on every start until a password is set. umbrelOS
+  generates `APP_PASSWORD` per app, Fablarr reads it from the environment, so
+  there is no code to hunt for and the dashboard can show the password. Any
+  username is accepted; the password is what matters.
+- **No `PUID`/`PGID`.** The image is built `FROM scratch` with `USER 1000:1000`
+  and has no init that would honour one. That uid is the one umbrelOS owns app
+  data and media with, so the bind mounts line up as-is.
+
+The expected wiring on this device is TorBox Client plus Jackett, both by
+container name — Fablarr reaches them over Umbrel's app network, not through
+app proxies: download client `http://pasithea-torbox_server_1:8080` (admin /
+torboxclient, categories `audiobooks-downloads` and `ebook-downloads`), and one
+direct Torznab entry per Jackett tracker at
+`http://jackett_server_1:9117/api/v2.0/indexers/<tracker>/results/torznab` with
+API path `/api`, the Jackett API key, category `3030` for audiobooks and `7020`
+for ebooks. TorBox Client saves a category to `/downloads/<category>`, so the
+matching download folder in Fablarr is `/mnt/media/audiobooks-downloads` and the
+library, which must be a different folder, is `/mnt/media/audiobooks`.
+
 ## Updates are automatic
 
 `pasithea-silo` is kept current by
@@ -261,6 +301,17 @@ the commits since the last one. Vio's own CI has to finish a commit's image
 before the package can move to it; until then the run does nothing and the next
 one picks it up.
 
+### Fablarr
+
+`pasithea-fablarr` is kept current by
+[`.github/workflows/update-fablarr.yml`](.github/workflows/update-fablarr.yml),
+daily and on demand. Fablarr publishes releases, and its git tag (`v1.1.0`) and
+GHCR tag (`1.1.0`) differ by the `v`, so the job reads the newest non-prerelease
+release, strips the prefix, checks that the image covers both architectures, and
+repins tag and digest together. Manifest `version` follows the release. A release
+whose image upstream has not built yet is treated as nothing to do, not a
+failure — Fablarr's CI publishes the image after the release is cut.
+
 ### Running it yourself
 
 ```sh
@@ -268,8 +319,8 @@ one picks it up.
 ```
 
 Every app has its own repin script — `scripts/update-torbox.sh`,
-`scripts/update-maintainerr.sh`, `scripts/update-tdarr.sh` and
-`scripts/update-vio.sh` work the same way,
+`scripts/update-maintainerr.sh`, `scripts/update-tdarr.sh`,
+`scripts/update-vio.sh` and `scripts/update-fablarr.sh` work the same way,
 each on its own package. Each
 needs `curl`, `jq`, and either [`crane`](https://github.com/google/go-containerregistry)
 or `docker buildx`. It prints what it found and either repins the package or
@@ -294,7 +345,7 @@ and pull request.
 
 ### Known lint warnings
 
-`npm run lint:apps` reports seven warnings, all intentional.
+`npm run lint:apps` reports eleven warnings, all intentional.
 
 Three are `access.host_mount` warnings on `pasithea-silo` for `/proc/meminfo`,
 `/proc/stat`, and `/proc/loadavg`. Three more are the same warning on
@@ -306,9 +357,18 @@ would read anyway.
 
 The seventh is an `image.latest` warning on `pasithea-torbox`: upstream publishes
 no release tags at all, only `latest`, so a digest-pinned `latest` is the only
-way to pin that build. `pasithea-silo` and `pasithea-vio` never trigger it
-because their images are tagged with the commit they were built from, and
-`pasithea-maintainerr` publishes real release tags and is pinned by version.
+way to pin that build. `pasithea-silo`, `pasithea-vio` and `pasithea-fablarr`
+never trigger it because their images are tagged with the commit or version they
+were built from, and `pasithea-maintainerr` publishes real release tags and is
+pinned by version.
+
+Three are on `pasithea-torbox-webdav`, and they are the price of FUSE: the
+`devices: /dev/fuse` mount, `cap_add: SYS_ADMIN`, and the `apparmor=unconfined`
+security option are what let rclone mount a remote filesystem inside a container
+at all. The eleventh is an `image.digest` warning on the same package's
+`python:3.12-alpine` sidecar, whose tag upstream has since rebuilt; the pinned
+digest is kept deliberately, because the package pins by digest rather than
+following a moving tag.
 
 ## Layout
 
@@ -337,10 +397,15 @@ pasithea-vio/                 the Vio app package
   docker-compose.yml
   exports.sh                  derived secrets
   data/                       committed bind-mount sources
+pasithea-fablarr/             the Fablarr app package
+  umbrel-app.yml
+  docker-compose.yml
+  data/                       committed bind-mount sources
 scripts/update-silo.sh        the repin logic the workflow calls
 scripts/update-torbox.sh      the repin logic the workflow calls
 scripts/update-maintainerr.sh  the repin logic the workflow calls
 scripts/update-tdarr.sh       the repin logic the workflow calls
 scripts/update-vio.sh        the repin logic the workflow calls
+scripts/update-fablarr.sh     the repin logic the workflow calls
 .tools/lint-apps.mjs          vendored Umbrel linter
 ```

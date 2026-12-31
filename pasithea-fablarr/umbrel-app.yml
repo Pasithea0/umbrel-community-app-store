@@ -1,0 +1,78 @@
+manifestVersion: 1.1
+id: pasithea-fablarr
+storage:
+  dataRoot: data
+folderAccess:
+  - id: media-root
+    name: Audiobooks and ebooks folder
+    note: >-
+      The folder Fablarr keeps its library and its downloads in, mounted inside
+      Fablarr at /mnt/media. Choose the folder your download client writes to
+      (TorBox Client's Downloads folder) so both see the same files: that is what
+      lets Fablarr import by hard link instead of copying. Fablarr needs write
+      access, so it cannot be read-only.
+    mounts:
+      - service: server
+        targetPath: /mnt/media
+category: media
+name: Fablarr
+version: "1.1.0"
+tagline: Sonarr and Radarr, but for audiobooks and ebooks
+description: >-
+  Fablarr watches your wanted list of audiobooks and ebooks. It searches the
+  indexers you give it, hands the release to your torrent or Usenet client, and
+  imports the finished book into your library by hard link.
+
+
+  It talks to indexers either through Prowlarr or directly over Torznab and
+  Newznab, and to one torrent client (qBittorrent, Transmission 4, Deluge 2,
+  rTorrent) or one Usenet client (SABnzbd, NZBGet).
+
+
+  🛠️ SETUP INSTRUCTIONS
+
+
+  1. Choose the folder that holds your audiobooks and the download client's
+  output under this app's folder access in the Umbrel dashboard. Inside Fablarr
+  it is /mnt/media, and it is the same folder TorBox Client writes to.
+
+
+  2. Open the app and sign in with the username umbrel and the password on this
+  page.
+
+
+  3. Settings → Media Management: set the audiobook library to /mnt/media/audiobooks
+  and the download folder to /mnt/media/audiobooks-downloads, and the matching
+  ebook folders if you use them. Set "Media folder as the client sees it" to
+  /mnt/media.
+
+
+  4. Settings → Download Clients: qBittorrent, address
+  http://pasithea-torbox_server_1:8080, username admin, password torboxclient,
+  no SSL. Categories audiobooks-downloads and ebooks-downloads.
+
+
+  5. Settings → Indexers: add each Jackett torznab feed, e.g.
+  http://jackett_server_1:9117/api/v2.0/indexers/thepiratebay/results/torznab
+  with API path /api, the Jackett API key, and category 3030 for audiobooks
+  (7020 for ebooks). Turn it on, then unlock searching with TRACKER_ACCESS.
+
+
+  This package starts unlocked (TRACKER_ACCESS=on) so searches and downloads
+  work straight away. The app itself stays behind umbrelOS login.
+developer: Darhole
+website: https://github.com/Darhole/fablarr
+dependencies: []
+repo: https://github.com/Darhole/fablarr
+support: https://github.com/Darhole/fablarr/issues
+port: 8107
+gallery: []
+path: ""
+torOnly: false
+defaultUsername: "umbrel"
+deterministicPassword: true
+releaseNotes: ""
+permissions:
+  - STORAGE_DOWNLOADS
+submitter: Pasithea0
+submission: https://github.com/Pasithea0/umbrel-community-app-store

@@ -1,0 +1,47 @@
+version: "3.7"
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: pasithea-fablarr_server_1
+      APP_PORT: 8787
+      # No PROXY_AUTH_WHITELIST on purpose. Fablarr has a login of its own (the
+      # password umbrelOS generates, handed to it as APP_PASSWORD), so nothing
+      # here needs to skip umbrelOS auth. The containers that talk to Fablarr -
+      # the download client and the indexer proxy - are called *by* it, or reach
+      # it container-to-container over Umbrel's app network, which bypasses
+      # app_proxy entirely.
+
+  server:
+    # Upstream publishes release tags (v1.1.0 on GitHub, 1.1.0 on GHCR), so the
+    # tag means something and the digest pins the exact build behind it.
+    # scripts/update-fablarr.sh re-pins both.
+    image: ghcr.io/darhole/fablarr:1.1.0@sha256:177eee646cdddb60828a8aba601e09239431a725e8a30e80fc08a5a12e871f95
+    restart: on-failure
+    environment:
+      # Upstream ships locked: it can look books up but not search indexers or
+      # download. Unlocking is a compose-level decision here rather than a click
+      # in the UI, because the umbrella package exists to download books. It is
+      # set explicitly so a future upstream default cannot silently lock the app.
+      - TRACKER_ACCESS=on
+      # Image defaults, restated so the paths and the volumes below cannot drift.
+      - DATA_DIR=/config
+      - MEDIA_DIR=/mnt/media
+      # The download client mounts the same host folder, so the path the client
+      # reports and the path Fablarr imports from are identical. Remote path
+      # mappings are therefore unnecessary.
+      - QBIT_MEDIA_DIR=/mnt/media
+      # umbrelOS generates this per app. Fablarr uses it instead of its first-run
+      # setup code (which it would otherwise print to the log), and the manifest
+      # declares deterministicPassword so the dashboard can show it.
+      - APP_PASSWORD=${APP_PASSWORD}
+    volumes:
+      # Config and the SQLite database. The image runs as uid/gid 1000 and
+      # umbrelOS owns app data with the same pair, so the bind lines up as-is.
+      # There is no PUID/PGID knob to set: the image is built FROM scratch with
+      # USER 1000:1000 and has no init to honour one.
+      - ${APP_DATA_DIR}/data/config:/config
+      # Library and downloads. umbrelOS swaps this source for the folder chosen
+      # under the app's folder access, which has to be the folder the download
+      # client writes to - hard links need the same filesystem and the same mount.
+      - ${UMBREL_ROOT}/data/storage/downloads:/mnt/media
