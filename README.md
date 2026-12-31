@@ -237,6 +237,12 @@ for ebooks. TorBox Client saves a category to `/downloads/<category>`, so the
 matching download folder in Fablarr is `/mnt/media/audiobooks-downloads` and the
 library, which must be a different folder, is `/mnt/media/audiobooks`.
 
+One wrinkle that is easy to get wrong: "Media folder as the client sees it" must
+be `/downloads`, not `/mnt/media`. Fablarr locates an imported file by taking the
+path the client reports and swapping that client-side prefix for its own, so the
+value has to be TorBox Client's view of the folder. Set to `/mnt/media`, every
+download imports into Needs attention with a size mismatch.
+
 ## Updates are automatic
 
 `pasithea-silo` is kept current by

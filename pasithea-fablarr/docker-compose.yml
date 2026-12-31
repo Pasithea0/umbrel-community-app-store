@@ -27,10 +27,12 @@ services:
       # Image defaults, restated so the paths and the volumes below cannot drift.
       - DATA_DIR=/config
       - MEDIA_DIR=/mnt/media
-      # The download client mounts the same host folder, so the path the client
-      # reports and the path Fablarr imports from are identical. Remote path
-      # mappings are therefore unnecessary.
-      - QBIT_MEDIA_DIR=/mnt/media
+      # The media root as the *download client* sees it. The client's container
+      # mounts the same host folder at /downloads, and Fablarr imports by
+      # replacing this prefix with its own /mnt/media prefix, so it has to be the
+      # client's path, not Fablarr's. With both set to /mnt/media every import
+      # would fail the size check and land in Needs attention.
+      - QBIT_MEDIA_DIR=/downloads
       # umbrelOS generates this per app. Fablarr uses it instead of its first-run
       # setup code (which it would otherwise print to the log), and the manifest
       # declares deterministicPassword so the dashboard can show it.
