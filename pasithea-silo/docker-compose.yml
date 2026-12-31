@@ -15,7 +15,7 @@ services:
     # version; `latest` is the newest release, `dev` follows every merge, and
     # `0.24` tracks the line. This is pinned to one release's tag and digest so
     # the package only moves when scripts/update-silo.sh moves it.
-    image: ghcr.io/silo-server/silo-server:31c98b4f7abfd4bbce160cc9cca3a950bcbe7b1c@sha256:8d7d594155a6ac7101cb13c22884c9ac3fbb0b85affb133f9ce5702fbde777ff
+    image: ghcr.io/silo-server/silo-server:e97518e28569d93fbb247225f911c201af2228ba@sha256:741d430a94d44939938d6e6cfcfa8009bc4a16bd6f54382f253fed488b022b09
     restart: on-failure
     # On stop Silo fails readiness, keeps serving for SILO_SHUTDOWN_DELAY (5s by
     # default), then finishes in-flight requests. Docker's default 10s stop

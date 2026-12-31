@@ -18,7 +18,7 @@ folderAccess:
         readOnly: true
 category: media
 name: Silo
-version: "31c98b4"
+version: "e97518e"
 tagline: Self-hosted media streaming server
 description: >-
   Silo is a self-hosted media streaming server. Point it at your movies and
@@ -71,7 +71,7 @@ path: ""
 icon: https://siloserver.org/web-app-icon-512.png
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Silo updated to upstream commit 31c98b4 (after 0.24.1). This package now declares the GPU permission, so Silo can transcode in hardware: turn the encoder on in its transcoding settings. It also publishes Silo's API port on 18104 for local-network playback (set Admin > Settings > Server > Local network address to http://<umbrel-ip>:18104) and Silo Direct's UDP port on 18094, which needs the matching announced endpoint under Admin > Settings > Direct connections. Back up before updating: Silo cannot roll its database back in place. Full changes: https://github.com/Silo-Server/silo-server/compare/0.24.1...31c98b4f7abfd4bbce160cc9cca3a950bcbe7b1c"
+releaseNotes: "Silo updated to upstream commit e97518e. Full changes: https://github.com/Silo-Server/silo-server/compare/31c98b4f7abfd4bbce160cc9cca3a950bcbe7b1c...e97518e28569d93fbb247225f911c201af2228ba"
 permissions:
   - STORAGE_DOWNLOADS
   - GPU
