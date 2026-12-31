@@ -15,7 +15,7 @@ services:
     # version; `latest` is the newest release, `dev` follows every merge, and
     # `0.24` tracks the line. This is pinned to one release's tag and digest so
     # the package only moves when scripts/update-silo.sh moves it.
-    image: ghcr.io/silo-server/silo-server:0.24.1@sha256:21c6d5087aa5df480e1512c8681f8b4951bfd150bb76f7c4743abdf9cb5c1f86
+    image: ghcr.io/silo-server/silo-server:31c98b4f7abfd4bbce160cc9cca3a950bcbe7b1c@sha256:8d7d594155a6ac7101cb13c22884c9ac3fbb0b85affb133f9ce5702fbde777ff
     restart: on-failure
     # On stop Silo fails readiness, keeps serving for SILO_SHUTDOWN_DELAY (5s by
     # default), then finishes in-flight requests. Docker's default 10s stop
@@ -27,6 +27,10 @@ services:
       # what Umbrel users see.
       PORT: "8080"
       JF_PORT: "8096"
+      # Silo Direct (in testing) binds one UDP port and advertises the port it
+      # binds, so the published host port has to be the same number; it is 18094
+      # rather than upstream's 8094 to stay in this package's shifted range.
+      SILO_NET_DIRECT_UDP_PORT: "18094"
       # Silo's own account. The image's init maps the `silo` account onto
       # PUID/PGID (default 911:911), and that account is what reads the media.
       # It has to be 1000 because Umbrel runs apps and mounts as the umbrel
@@ -76,6 +80,10 @@ services:
       # check cannot pass there (docs/architecture/server-identity.md, "Local
       # network TLS"). Away from home, clients keep using 8104.
       - "18104:8080"
+      # Silo Direct's UDP port, host and container equal by the engine's rule
+      # above. Direct connections are an extra route beside the HTTPS stream;
+      # Silo falls back to HTTPS whenever one cannot be made.
+      - "18094:18094/udp"
       # Jellyfin/Emby and Audiobookshelf compatible APIs. Silo's defaults for
       # these are 8096 and 13378, which the official Jellyfin and Audiobookshelf
       # Umbrel apps already claim, so they are remapped here.

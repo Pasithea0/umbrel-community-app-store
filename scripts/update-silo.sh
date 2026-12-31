@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 #
-# Repin the Silo Umbrel package to the newest silo-server release.
+# Repin the Silo Umbrel package to the newest silo-server main commit.
 #
-# Upstream publishes versioned GitHub releases (v0.24.0, v0.24.1, ...) and an
-# image tag for each: `latest` is the newest release, `dev` follows every merge
-# as `latest` used to, and `0.24` / `0.24.1` pin a line or a release. This
-# follows the newest release, so the package moves at upstream's release
-# cadence (weekly, plus patches) instead of on every merge. It also refreshes
-# the digests of the bundled PostgreSQL and Redis images, whose versioned tags
-# are rebuilt upstream over time.
+# Upstream publishes no GitHub releases, so there is no version to bump against.
+# Instead this follows main: it resolves the head commit, checks that GHCR has
+# actually published an image for that exact commit, and repins the package when
+# the digest moves. It also refreshes the digests of the bundled PostgreSQL and
+# Redis images, whose versioned tags are rebuilt upstream over time.
 #
 # Exit codes:
 #   0  nothing to do, or the package was updated
@@ -73,18 +71,18 @@ require_multi_arch() {
 
 # --- upstream helpers --------------------------------------------------------
 
-# Print the newest release's version without its leading "v" (0.24.1). The image
-# tag upstream publishes for a release is exactly that version.
-latest_release_version() {
-  local json tag
+# Fetch the head commit of upstream's default branch.
+latest_upstream_sha() {
+  local json
   json="$(curl -fsSL \
     -H "Accept: application/vnd.github+json" \
     ${GITHUB_TOKEN:+-H "Authorization: Bearer ${GITHUB_TOKEN}"} \
-    "${API}/repos/${UPSTREAM_REPO}/releases/latest")" || die "GitHub API request failed"
+    "${API}/repos/${UPSTREAM_REPO}/commits/main")" || die "GitHub API request failed"
 
-  tag="$(jq -r '.tag_name // empty' <<<"$json")"
-  [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unexpected release payload from GitHub API: '${tag}'"
-  printf '%s\n' "${tag#v}"
+  local sha
+  sha="$(jq -r '.sha // empty' <<<"$json")"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "unexpected commit payload from GitHub API"
+  printf '%s\n' "$sha"
 }
 
 # --- current package state ---------------------------------------------------
@@ -142,12 +140,13 @@ PY
 
 command -v jq >/dev/null 2>&1 || die "jq is required"
 
-version="$(latest_release_version)"
-log "upstream release: ${version}"
+sha="$(latest_upstream_sha)"
+short_sha="${sha:0:7}"
+log "upstream main: ${sha} (${short_sha})"
 
-silo_ref="${SILO_IMAGE}:${version}"
+silo_ref="${SILO_IMAGE}:${sha}"
 if ! digest="$(image_digest "$silo_ref")" || [[ -z "$digest" ]]; then
-  log "release ${version} has no published image yet (upstream CI still building) - nothing to do"
+  log "no published image for ${short_sha} yet (upstream CI still building) - nothing to do"
   exit 0
 fi
 log "image digest:  ${digest}"
@@ -164,14 +163,14 @@ current_pg_digest="$(image_digest_part "$(current_image silo-postgres)")"
 current_redis_digest="$(image_digest_part "$(current_image silo-redis)")"
 
 silo_changed=false
-[[ "$current_silo_tag" == "$version" && "$current_silo_digest" == "$digest" ]] || silo_changed=true
+[[ "$current_silo_tag" == "$sha" && "$current_silo_digest" == "$digest" ]] || silo_changed=true
 
 deps_changed=()
 [[ "$current_pg_digest" == "$pg_ref_digest" ]] || deps_changed+=("postgres")
 [[ "$current_redis_digest" == "$redis_ref_digest" ]] || deps_changed+=("redis")
 
 if [[ "$silo_changed" == false && ${#deps_changed[@]} -eq 0 ]]; then
-  log "already pinned to ${version}; no changes"
+  log "already pinned to ${short_sha}; no changes"
   exit 0
 fi
 
@@ -180,9 +179,9 @@ set_service_image silo-postgres "pgvector/pgvector:pg18@${pg_ref_digest}"
 set_service_image silo-redis "redis:8.2-alpine@${redis_ref_digest}"
 
 if [[ "$silo_changed" == true ]]; then
-  set_version "$version"
-  set_release_notes "Silo ${version}. Back up before updating: Silo cannot roll its database back in place. Release notes: https://github.com/${UPSTREAM_REPO}/releases/tag/v${version}"
-  log "silo repinned: ${current_silo_tag} -> ${version}"
+  set_version "$short_sha"
+  set_release_notes "Silo updated to upstream commit ${short_sha}. Full changes: https://github.com/${UPSTREAM_REPO}/compare/${current_silo_tag}...${sha}"
+  log "silo repinned: ${current_silo_tag} -> ${short_sha}"
 else
   # Package-only change: the upstream version is unchanged, so keep it and mark
   # the revision with a patch suffix, as the Umbrel update guide prescribes.

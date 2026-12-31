@@ -45,9 +45,12 @@ this is a managed Umbrel package rather than a hand-run stack:
 - **Database hostnames.** Upstream calls its database and cache `postgres` and
   `redis`; here they are `silo-postgres` and `silo-redis`. See
   [Service names](#service-names-are-app-specific) for why.
-- **Silo Direct's UDP port.** 0.24 turns Silo Direct (in testing) on by default
-  and wants UDP 8094 published for it. The package does not publish it, so a
-  direct connection falls back to the normal route; nothing else is affected.
+- **Silo Direct's UDP port.** 0.24 turns Silo Direct (in testing) on by
+  default. The engine advertises the UDP port it binds, so the host and
+  container ports have to match: this package uses `18094` in its own range
+  rather than upstream's 8094. Docker's NAT hides the container from STUN and
+  port mapping, so the endpoint has to be told to Silo — see
+  [Silo Direct](#silo-direct) below.
 
 The package declares the `GPU` permission, so Silo finds the GPU Umbrel exposes
 and offers hardware transcoding in its settings. Turn it on there; with no
@@ -56,6 +59,21 @@ usable GPU, conversion stays on the CPU.
 Secrets (`SECRET_KEY`, the PostgreSQL password) are derived from Umbrel's device
 seed by `pasithea-silo/exports.sh`, so they are stable across restarts and
 updates and never stored in this repository.
+
+### Silo Direct
+
+0.24 ships Silo Direct (in testing): an extra UDP route for playback that runs
+beside the HTTPS stream and falls back to it whenever a direct connection cannot
+be made. The package publishes its port as `18094:18094/udp` and sets
+`SILO_NET_DIRECT_UDP_PORT=18094`, because the engine announces the port it
+binds — host and container have to be the same number.
+
+Docker's NAT hides the container from the two ways Silo normally learns its own
+outside address (STUN and router port mapping), so give it the address by hand:
+**Admin → Settings → Direct connections**, announced endpoints
+`<your-umbrel-ip>:18094`. Private addresses are allowed there, which is what
+makes a home server able to announce one. Until it is set, clients keep
+streaming over HTTPS as they do now.
 
 ### Service names are app-specific
 
@@ -183,29 +201,26 @@ transcoding.
 
 `pasithea-silo` is kept current by
 [`.github/workflows/update-silo.yml`](.github/workflows/update-silo.yml), which
-runs daily and on demand. It follows upstream's **releases**: since v0.24.0 Silo
-publishes a release (and an image tag of the same version) every Sunday, plus
-patch releases such as 0.24.1 on other days when enough has landed.
+runs daily and on demand. It follows **main**, not releases: this is the store
+for builds Lucian wants to run before they are released, and upstream still
+builds an image for every commit on `main`. (Since v0.24.0 Silo also publishes
+weekly releases and patch releases with version tags; the official app tracks
+those instead.)
 
 Each run:
 
-1. Resolves the newest release of `Silo-Server/silo-server` through
-   `/releases/latest`, so pre-releases are skipped.
-2. Checks that GHCR has actually published an image for that version tag, and
+1. Resolves the head commit of `Silo-Server/silo-server` main.
+2. Checks that GHCR has actually published an image for that exact commit, and
    that it covers both `linux/amd64` and `linux/arm64`. If upstream CI has not
    finished building, the run does nothing and the next one picks it up.
-3. Repins `pasithea-silo/docker-compose.yml` to that version's tag and digest.
+3. Repins `pasithea-silo/docker-compose.yml` to that commit's tag and digest.
 4. Refreshes the pinned digests of the bundled PostgreSQL and Redis images.
 5. Lints the package with Umbrel's own linter, then commits.
 
-Manifest `version` is the release version, which is what makes umbrelOS offer
-the update. When only a bundled dependency image moves and upstream itself has
-not, the version gains a `-patch.N` suffix so the update is still offered
-without claiming a new upstream release.
-
-To follow every build as it merges instead of releases, point the pinned image
-at `ghcr.io/silo-server/silo-server:dev`. That is for a fork or a local build:
-this workflow pins it back to a release on its next run.
+Manifest `version` follows the pinned upstream commit, which is what makes
+umbrelOS offer the update. When only a bundled dependency image moves and
+upstream itself has not, the version gains a `-patch.N` suffix so the update is
+still offered without claiming a new upstream revision.
 
 To update a user's install, umbrelOS needs the app-store manifest to change; the
 update then lands the next time they check for app updates. Nothing needs to be

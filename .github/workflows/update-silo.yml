@@ -1,16 +1,15 @@
 name: Update Silo
 
-# Keeps the packaged Silo pinned to the newest silo-server release, so the app
-# store does not need manual upkeep when upstream ships.
+# Keeps the packaged Silo pinned to the newest silo-server main commit, so the
+# app store does not need manual upkeep when upstream ships.
 #
 # Deliberately not triggered by push: the job commits to this repository, and a
 # push trigger would make it re-run against its own commit.
 
 on:
   schedule:
-    # Upstream releases on Sundays and follows with patch releases on other
-    # days, so a daily check catches every release within a day. The offset
-    # avoids the top-of-hour rush on GitHub's scheduler.
+    # Upstream builds from main continuously, so a daily check is enough. The
+    # offset avoids the top-of-hour rush on GitHub's scheduler.
     - cron: "23 5 * * *"
   workflow_dispatch:
 
@@ -37,10 +36,10 @@ jobs:
       - name: Install lint dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Repin to the newest upstream release
+      - name: Repin to the newest upstream commit
         env:
           # Only used to raise the GitHub API rate limit when resolving the
-          # upstream release. The image digests come from the registries.
+          # upstream head commit. The image digests come from the registries.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/update-silo.sh
 

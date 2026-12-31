@@ -18,7 +18,7 @@ folderAccess:
         readOnly: true
 category: media
 name: Silo
-version: "0.24.1"
+version: "31c98b4"
 tagline: Self-hosted media streaming server
 description: >-
   Silo is a self-hosted media streaming server. Point it at your movies and
@@ -53,6 +53,13 @@ description: >-
   Hardware transcoding: this package declares the GPU permission, so Silo finds
   the GPU Umbrel exposes and lists it under its transcoding settings. Turn the
   hardware encoder on there; without a usable GPU, conversion stays on the CPU.
+
+
+  Silo Direct, the experimental UDP route Silo 0.24 turns on by default, gets a
+  published port too (18094/udp). Since Docker hides the container from STUN and
+  router port mapping, name the address under Admin > Settings > Direct
+  connections: announced endpoints <your-umbrel-ip>:18094. Until then playback
+  uses the ordinary HTTPS stream.
 developer: Silo
 website: https://siloserver.org
 dependencies: []
@@ -64,7 +71,7 @@ path: ""
 icon: https://siloserver.org/web-app-icon-512.png
 defaultUsername: ""
 defaultPassword: ""
-releaseNotes: "Silo 0.24.1, the first versioned Silo release: the package now follows upstream releases instead of tracking main. Back up before updating: Silo cannot roll its database back in place. Release notes: https://github.com/Silo-Server/silo-server/releases/tag/v0.24.1. This package also declares the GPU permission, so Silo can transcode in hardware on Umbrel's GPU (turn the hardware encoder on under Silo's transcoding settings), and publishes Silo's API port directly on 18104 for local-network playback: set Admin > Settings > Server > Local network address to http://<umbrel-ip>:18104."
+releaseNotes: "Silo updated to upstream commit 31c98b4 (after 0.24.1). This package now declares the GPU permission, so Silo can transcode in hardware: turn the encoder on in its transcoding settings. It also publishes Silo's API port on 18104 for local-network playback (set Admin > Settings > Server > Local network address to http://<umbrel-ip>:18104) and Silo Direct's UDP port on 18094, which needs the matching announced endpoint under Admin > Settings > Direct connections. Back up before updating: Silo cannot roll its database back in place. Full changes: https://github.com/Silo-Server/silo-server/compare/0.24.1...31c98b4f7abfd4bbce160cc9cca3a950bcbe7b1c"
 permissions:
   - STORAGE_DOWNLOADS
   - GPU
