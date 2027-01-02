@@ -16,7 +16,7 @@ services:
     # Upstream publishes release tags (v1.1.0 on GitHub, 1.1.0 on GHCR), so the
     # tag means something and the digest pins the exact build behind it.
     # scripts/update-fablarr.sh re-pins both.
-    image: ghcr.io/darhole/fablarr:1.1.1@sha256:0f93d709d925be2322de3f9f9e496265eae05510af70cfe4f4b59b6865a1ce77
+    image: ghcr.io/darhole/fablarr:1.2.1@sha256:9731444f784bf911c201d1e079a4e18800347cad525ba940d440fed15e4075ab
     restart: on-failure
     environment:
       # Upstream ships locked: it can look books up but not search indexers or

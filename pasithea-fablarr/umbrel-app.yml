@@ -16,7 +16,7 @@ folderAccess:
         targetPath: /mnt/media
 category: media
 name: Fablarr
-version: "1.1.1"
+version: "1.2.1"
 tagline: Sonarr and Radarr, but for audiobooks and ebooks
 description: >-
   Fablarr watches your wanted list of audiobooks and ebooks. It searches the
@@ -72,7 +72,7 @@ path: ""
 torOnly: false
 defaultUsername: "umbrel"
 deterministicPassword: true
-releaseNotes: "Fablarr updated to 1.1.1. Upstream release: https://github.com/Darhole/fablarr/releases/tag/v1.1.1"
+releaseNotes: "Fablarr updated to 1.2.1. Upstream release: https://github.com/Darhole/fablarr/releases/tag/v1.2.1"
 permissions:
   - STORAGE_DOWNLOADS
 submitter: Pasithea0
